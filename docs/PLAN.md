@@ -1,0 +1,185 @@
+# Reverie Development Plan
+
+Working plan to bring Reverie from empty repo to MVP. Derived from [PRD.md](PRD.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Milestones are ordered by dependency — each one leaves the extension in a loadable, demoable state.
+
+Every milestone has an **Exit criteria** section. If it can't be ticked, the milestone isn't done — don't start the next one.
+
+---
+
+## M0 — Repo and Toolchain
+
+Goal: a loadable-but-empty MV3 extension, CI green.
+
+- [ ] `pnpm init`, TypeScript strict mode, ESLint + Prettier.
+- [ ] Vite + `@crxjs/vite-plugin` with MV3 manifest template.
+- [ ] Preact + TailwindCSS wired into a placeholder side panel.
+- [ ] Manifest entries: `service_worker`, `side_panel`, `offscreen` permission, `contextMenus`, `storage`, `unlimitedStorage`, `scripting`, `activeTab`.
+- [ ] CSP in manifest: `script-src 'self'`, `connect-src` allowlist for the pinned Hugging Face mirror only.
+- [ ] Vitest + Playwright scaffolding. One smoke test loads the extension in a Playwright-driven Chrome profile and asserts the side panel opens.
+- [ ] GitHub Actions: typecheck, lint, unit, e2e smoke.
+
+**Exit criteria:** `pnpm build` produces a zipped extension; loading it in `chrome://extensions` shows the side panel; CI is green on `main`.
+
+---
+
+## M1 — Messaging Skeleton and MV3 Lifecycle
+
+Goal: every component talks to every other component through the typed envelope, with nothing to say yet.
+
+- [ ] Implement the `Envelope<T>` request/response wrapper on both sides, with request correlation IDs, timeout, and `AbortSignal`-style cancellation. ([ARCHITECTURE.md §7](ARCHITECTURE.md#7-messaging-protocol))
+- [ ] Service worker registers `chrome.runtime.onMessage`, context menus ("Save Image", "Capture Screenshot", "Save Highlight"), and a placeholder `ensureOffscreenDocument()` helper with reason `WORKERS` + `DOM_PARSER`.
+- [ ] Offscreen document entry point; responds to `ping` and `backend.detect` messages.
+- [ ] `chrome.runtime.Port` wrapper for streaming progress events (used later by job status and model download).
+- [ ] Content script loader using `chrome.scripting.executeScript` on demand (not persistent). Echoes a test payload back through the service worker.
+
+**Exit criteria:** from the side panel, a button round-trips a message through service worker → offscreen document and back, with typed payloads and a working 30s timeout.
+
+---
+
+## M2 — Storage Layer
+
+Goal: SQLite Wasm on OPFS, schema migrated, a trivial row round-trips from the side panel.
+
+- [ ] Bundle `@sqlite.org/sqlite-wasm` and host it in a dedicated Web Worker using OPFS sync access handles. ([ARCHITECTURE.md §3.1](ARCHITECTURE.md#31-storage-tiers))
+- [ ] Cross-origin isolation headers verified so `SharedArrayBuffer` and sync access handles are available.
+- [ ] Migration runner keyed off `schema_meta(key, value)`. Migration `0001_init`:
+  - `items`, `tags`, `item_tags` per [PRD.md §Item Schema](PRD.md#item-schema).
+  - `jobs` and indexes per [ARCHITECTURE.md §3.2](ARCHITECTURE.md#32-schema).
+  - `items.embedding_model_version` column from day one ([ARCHITECTURE.md §12.1](ARCHITECTURE.md#121-schema-support)).
+  - `schema_meta` seeded with `current_model_version`.
+- [ ] Repository layer in the offscreen document exposing `items.insert`, `items.get`, `items.update`, `tags.upsert`, `jobs.enqueue`, `jobs.nextDue`, `jobs.complete`, `jobs.fail`. All write paths use explicit transactions.
+- [ ] `navigator.storage.persist()` prompt gated behind onboarding.
+- [ ] IndexedDB helper for thumbnail blobs keyed by `thumbnail_blob_id`.
+
+**Exit criteria:** side panel can create a dummy `items` row through the message bus and read it back; `navigator.storage.estimate()` reported in the settings page; migration is idempotent across reloads.
+
+---
+
+## M3 — Capture Pipeline Phase 1 (Durable Save)
+
+Goal: the user can save an article, image, or highlight and the row is in SQLite before the save is acknowledged. No embedding yet.
+
+- [ ] Content script: Readability.js on a cloned document, DOMPurify sanitization, schema.org/JSON-LD/OpenGraph extraction, image `srcset`/`data-src` resolution, selection capture.
+- [ ] Layered type detector (deterministic → heuristic, CLIP deferred to M5). ([ARCHITECTURE.md §5.3](ARCHITECTURE.md#53-type-detection))
+- [ ] Image title derivation: alt → filename → page title → timestamp. ([PRD.md §Other Content Types](PRD.md#other-content-types))
+- [ ] Service worker handler `save.article` / `save.image` / `save.highlight` / `save.video`:
+  1. Validates payload.
+  2. Persists `items` row with `status = 'pending_embedding'` and a `jobs` row (`kind='embed'`, `next_run_at = now`) in one transaction.
+  3. ACKs the save to the user.
+- [ ] Context menu wiring for images, selections, screenshots (`chrome.tabs.captureVisibleTab`).
+- [ ] Toolbar icon pulses during capture; side panel receives a `job.status` event and renders a placeholder card with "Indexing…" badge.
+
+**Exit criteria:** saving an article on a real page produces a durable row, an `Indexing…` card in the side panel, and a pending `jobs` row. Killing the extension mid-save after ACK and reopening still shows the row.
+
+---
+
+## M4 — Side Panel Shell
+
+Goal: a minimally usable UI on top of Phase 1 data.
+
+- [ ] Grid view reading from `items` (newest first) with type filter chips and date range.
+- [ ] Detail view for each type (article uses `cleaned_html` in a sandboxed iframe; image from IndexedDB thumbnail; highlight from `plain_text`).
+- [ ] Tag add/remove UI updating `item_tags` and `tags_json` in the same transaction.
+- [ ] Top of Mind pinned strip (pinned flag on `items`, added via migration `0002_pin`).
+- [ ] Focus Mode Markdown editor (Milkdown or CodeMirror 6) writing back to `items.plain_text`.
+- [ ] Job status subscription via `chrome.runtime.Port` so cards transition `Indexing… → Ready` without polling.
+
+**Exit criteria:** user can save, browse, tag, pin, and read saved items with no ML in the loop.
+
+---
+
+## M5 — ML Runtime and CLIP
+
+Goal: CLIP loaded and encoding in the offscreen document, behind the right backend.
+
+- [ ] Integrate Transformers.js; verify the pinned CLIP ViT-B/32 model ID. **Check Context7 for the latest Transformers.js API** before wiring (`pipeline`, `RawImage`, WebGPU flags — these have shifted across minor versions).
+- [ ] Backend selection at init: WebGPU (FP16) → WASM+SIMD+threads (INT8) → WASM single-thread (INT8). ([ARCHITECTURE.md §5.2](ARCHITECTURE.md#52-backend-selection))
+- [ ] Model download flow: onboarding screen with progress events over a `Port`, weights cached via the Cache API, CSP-allowlisted origin only.
+- [ ] Warm-start check: second load under 1s on the reference device.
+- [ ] `clip.encodeText(string)` and `clip.encodeImage(ImageBitmap)` exposed through the message bus; returns `Float32Array` with dimension read from `schema_meta`, not hardcoded.
+- [ ] Settings page surfaces the selected backend and measured cold/warm start.
+
+**Exit criteria:** an ad-hoc "embed this text" test call returns a 512-dim vector in < 80 ms warm on the reference device; cold start banner works; no network calls outside the allowlisted CDN (asserted by a Puppeteer network audit).
+
+---
+
+## M6 — Phase 2 Indexing and Durable Job Queue
+
+Goal: pending items become searchable, and failures are survivable.
+
+- [ ] Job dispatcher in the service worker: on wake-up, scan `jobs WHERE next_run_at <= now AND attempts < 5`, dispatch in FIFO order with a 30s response timeout.
+- [ ] Offscreen job executor: load item, compute embedding, update `items.embedding` + `items.embedding_model_version` + `status='indexed'`, delete the `jobs` row — all in one transaction. ([ARCHITECTURE.md §4](ARCHITECTURE.md#4-indexing-pipeline))
+- [ ] HNSW via `hnswlib-wasm` with cosine distance, persisted as an OPFS blob, debounced flush (10 s idle or 50 mutations).
+- [ ] FlexSearch over `title + plain_text + tags`, persisted to OPFS on the same debounced schedule.
+- [ ] Retry with exponential backoff (`2^attempts * 1s`, cap 5 attempts), then `status='failed'` with manual retry UI.
+- [ ] Startup recovery: items stuck in `pending_embedding` with no `jobs` row get a fresh job enqueued.
+- [ ] Crash test: `chrome.runtime.reload()` mid-embed; verify resumption on next wake.
+
+**Exit criteria:** 100 mixed items save, embed, and land in both indexes; killing the offscreen document mid-embed results in an automatic retry after reload; failed-state card shows a retry button.
+
+---
+
+## M7 — Search
+
+Goal: hybrid ranked search with filters, under the performance budget.
+
+- [ ] Query path in the offscreen document: CLIP text encode → HNSW k=50 + FlexSearch k=50 → pre-fusion filter by `item_type`, date range, tags → RRF (k=60) → fetch rows by id. ([ARCHITECTURE.md §6](ARCHITECTURE.md#6-search-architecture))
+- [ ] Side panel: 120 ms debounce, cancellation via request id, streaming result replacement.
+- [ ] Visual filters from `metadata_json`: dominant color HSL buckets, zero-shot scene/object labels from a fixed label set, computed at Phase 2 time.
+- [ ] Benchmark fixture: 10k synthetic items (mixture of articles, images, highlights). Vitest bench asserts p95 search < 150 ms on the reference runner.
+
+**Exit criteria:** searching "blue living room inspiration" returns plausible image hits; keyword-only queries hit the lexical path; filter toggles are instant; benchmark is green in CI.
+
+---
+
+## M8 — Portability, Backup, and Privacy Assurance
+
+Goal: user trust guarantees are mechanically verifiable.
+
+- [ ] Full DB export as a single SQLite blob; optional AES-GCM encryption with PBKDF2 (≥ 600k iterations) from a user passphrase. Clear labeling of unencrypted exports. ([PRD.md §Backup and Restore Logic](PRD.md#backup-and-restore-logic))
+- [ ] JSON export (items + tags array) and Markdown + YAML frontmatter export for text items.
+- [ ] Restore flow with dry-run diff before overwrite.
+- [ ] "Clear and empty" admin action with a double-confirm.
+- [ ] Network audit test: Playwright fixture exercises save + search, asserts only the allowlisted CDN is contacted. Fails the build on any other outbound request.
+- [ ] Storage pressure watcher warns when Reverie exceeds 10% of total disk.
+
+**Exit criteria:** round-trip export → wipe → import leaves the corpus byte-identical (modulo timestamps); network audit passes; encrypted backup cannot be opened without the passphrase.
+
+---
+
+## M9 — Performance, Resource Hygiene, Release Candidate
+
+Goal: shippable MVP.
+
+- [ ] Idle teardown of the offscreen document after 5 min with no jobs or queries; verify warm re-init under 1 s.
+- [ ] Frame-budget check on the grid (60 FPS with 1k cards virtualized).
+- [ ] CI perf gate: all targets in [ARCHITECTURE.md §11](ARCHITECTURE.md#11-performance-budget).
+- [ ] Onboarding: `navigator.storage.persist()`, model download, backend disclosure.
+- [ ] Settings page: storage usage, backend, export/import, wipe.
+- [ ] Manual QA checklist against the [PRD §Core Product Feature Specifications](PRD.md#core-product-feature-specifications).
+- [ ] Chrome Web Store listing draft (permissions justifications, screenshots, privacy policy pointing at local-only processing).
+
+**Exit criteria:** MVP can be dogfooded daily; all performance gates green; store listing ready for internal review.
+
+---
+
+## Cross-Cutting Concerns
+
+These are not milestones; they apply to every milestone and should be checked when PRs land.
+
+- **Context7 for library work.** Before writing Transformers.js, `hnswlib-wasm`, `sqlite-wasm`, `@crxjs/vite-plugin`, FlexSearch, Readability, or DOMPurify code, fetch current docs via Context7 — APIs in this stack move fast.
+- **Model upgrade readiness.** Never hardcode embedding dim, model id, or quantization outside `schema_meta` + a single constants module. Keeps [ARCHITECTURE.md §12](ARCHITECTURE.md#12-model-upgrade-procedure) cheap later.
+- **Single compute host.** Side panel and content scripts must never import SQLite, HNSW, or Transformers.js. If a PR does, reject it — the offscreen document is the only compute host.
+- **Transactional writes.** Any write that touches more than one row or more than one store (SQLite + HNSW + FlexSearch) is wrapped so partial state is impossible on crash.
+- **No network surprises.** Every new dependency is audited for runtime fetch() calls. The CSP and the audit test are the enforcement.
+
+---
+
+## Open Questions to Resolve Before M7
+
+Tracked for visibility; answers land in ARCHITECTURE.md when made.
+
+- HNSW vs. IVF-PQ at 50k+ — revisit once M7 benchmarks exist. ([ARCHITECTURE.md §13](ARCHITECTURE.md#13-open-questions))
+- FlexSearch vs. SQLite FTS5 — decision gated on M7 benchmark numbers.
+- Offscreen document multiplexing strategy if concurrent compute becomes necessary.
+- Reference runner spec for CI perf gates (M1 MacBook Air target vs. what GitHub Actions actually provides).
