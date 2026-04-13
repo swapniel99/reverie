@@ -29,10 +29,12 @@ For structured metadata and high-dimensional vector embeddings, the system imple
 
 | Storage Technology | Capacity in Chromium | Primary Use Case in Reverie |
 | :--- | :--- | :--- |
-| **OPFS + SQLite Wasm** | Up to 60-80% of free disk | Vector database, metadata, relational data |
-| **OPFS (Filesystem)** | Up to 80% of free disk | Persisted FlexSearch index blobs, binary assets |
-| **IndexedDB** | Up to 80% of free disk | Image/video thumbnails, temporary processing buffers |
-| **Web Cache API** | Part of storage quota | Pre-trained model weights (Transformers.js) |
+| **OPFS + SQLite Wasm** | Shares origin quota (~60% of total disk, Chromium) | Metadata, relational data, vector blobs |
+| **OPFS (Filesystem)** | Shares origin quota | Persisted FlexSearch + ANN index blobs, binary assets |
+| **IndexedDB** | Shares origin quota | Image/video thumbnails, temporary processing buffers |
+| **Web Cache API** | Shares origin quota | Pre-trained model weights (Transformers.js) |
+
+All four APIs draw from the same per-origin quota, which in Chromium is capped at roughly 60% of total disk.[[11]](#ref11), [[12]](#ref12) Budgeting across tiers is therefore a single pool, not four independent ones.
 
 The system must request persistent storage status via `navigator.storage.persist()` to ensure the browser does not evict data under storage pressure.[[9]](#ref9), [[11]](#ref11) In Chromium, an origin can typically store up to 60% of total disk space, providing gigabytes of capacity for a comprehensive digital brain.[[11]](#ref11), [[12]](#ref12)
 
@@ -42,22 +44,22 @@ The intelligence layer of Reverie is powered by the Transformers.js library, whi
 
 ### Hardware Acceleration and Backend Fallbacks
 
-WebGPU offers speed-ups of up to 75x compared to CPU-only WASM backends, particularly for transformer-based models.[[4]](#ref4) However, the system must remain functional on devices with limited hardware support.
+WebGPU typically delivers a 3–10x speedup over WASM backends for transformer embedding models, with larger gains on discrete GPUs.[[4]](#ref4) The system must remain functional on devices without WebGPU support.
 
 The inference pipeline follows a detection-and-fallback logic:
-1.  **WebGPU (Primary):** Utilizes GPU shader pipelines for real-time inference (e.g., 30-60 tokens per second for text generation).[[3]](#ref3), [[5]](#ref5)
-2.  **WASM with SIMD (Fallback):** Compiled C++/Rust code that utilizes CPU vector instructions for medium-speed processing.[[3]](#ref3)
-3.  **WASM (Legacy Fallback):** Single-threaded CPU execution for maximum compatibility on older hardware.[[3]](#ref3)
+1.  **WebGPU (Primary):** GPU shader pipelines for CLIP text/image encoding (target: 30–80ms per snippet, warm).[[3]](#ref3), [[5]](#ref5)
+2.  **WASM with SIMD + Threads (Fallback):** Multi-threaded CPU execution via SharedArrayBuffer; typically 3–5x slower than WebGPU.[[3]](#ref3)
+3.  **WASM (Legacy Fallback):** Single-threaded CPU execution for maximum compatibility.[[3]](#ref3)
 
-Model weights are quantized to FP16 (half-precision) to reduce memory consumption and accelerate compute without significant loss in accuracy.[[4]](#ref4), [[5]](#ref5) This is critical for browser environments where the total memory allocated to a single tab or offscreen document is finite.
+Model weights are quantized to INT8 for the WASM path (broad ONNX Runtime operator coverage) and FP16 where WebGPU operator support permits, balancing memory footprint against accuracy.[[4]](#ref4), [[5]](#ref5) This is critical for browser environments where the total memory allocated to a single tab or offscreen document is finite.
 
 ### Auto-Categorization and Multi-Modal Understanding
 
-The philosophy of "Sort nothing" is realized through automated content analysis. When a user saves an item, the system must instantly determine its type to apply the correct visual template and extraction logic.
-*   **Article Categorization:** Identifying long-form text and extracting main content via `Readability.js`.[[14]](#ref14), [[15]](#ref15)
-*   **Product Recognition:** Detecting e-commerce markers (price, brand, availability).
-*   **Recipe Extraction:** Recognizing ingredient lists and structured instructions.
-*   **Quote Detection:** Identifying high-sentiment or cited text snippets.
+The philosophy of "Sort nothing" is realized through automated content analysis. When a user saves an item, the system determines its type via a layered strategy: deterministic signals first (schema.org/JSON-LD, OpenGraph, microdata), then heuristic DOM inspection, and finally CLIP-based zero-shot classification as a tiebreaker. CLIP alone is insufficient for structured extraction — it provides semantic embeddings, not field-level parsing.
+*   **Article Categorization:** Long-form text detected via Readability.js score; main content extracted with Readability.[[14]](#ref14), [[15]](#ref15)
+*   **Product Recognition:** Parsed from schema.org `Product` JSON-LD when available; falls back to heuristic detection of price/brand DOM patterns.
+*   **Recipe Extraction:** Parsed from schema.org `Recipe` JSON-LD (ingredients, instructions, yield); no reliable fallback if absent.
+*   **Quote Detection:** Identified from user text selection at capture time, not inferred post-hoc.
 
 For visual assets, the CLIP model's shared text-image embedding space enables direct natural language image search without manual tagging. This allows users to search for images using descriptive queries (e.g., "blue living room inspiration") by comparing the query embedding against stored image vectors.[[17]](#ref17), [[18]](#ref18)
 
@@ -87,15 +89,15 @@ Reverie handles a diverse range of data through specialized extraction logic:
 
 ### Indexing Pipeline and Visual Status
 
-Single-item saves follow a **synchronous indexing pipeline** — the item is not considered saved until its embedding has been generated and written to the vector store. The UI surfaces this as a visible status progression rather than a silent background task, ensuring the user always knows when an item is fully searchable.
+Single-item saves follow a **durable two-phase indexing pipeline**. Phase 1 (capture + persist raw content) must complete before the save is acknowledged to the user — the item is never lost. Phase 2 (embed + index) runs asynchronously and can be retried without user involvement. The UI surfaces progress so the user knows when an item is fully searchable, but the item is safely stored from the moment Phase 1 completes.
 
 **Pipeline stages (in order):**
 
 1.  **Capture** — Content script extracts raw content (HTML, image URL, highlighted text).
 2.  **Parse & Clean** — Readability.js strips clutter; DOMPurify sanitizes HTML.
-3.  **Embed** — CLIP model in the offscreen document generates the vector embedding via WebGPU.
-4.  **Persist** — Metadata and embedding are written atomically to SQLite/OPFS.
-5.  **Confirm** — The UI transitions to a success state; the item appears in the grid immediately.
+3.  **Persist (Phase 1)** — Raw + cleaned content and metadata are written to SQLite/OPFS in a single transaction and marked `status = pending_embedding`. Save is acknowledged to the user at this point.
+4.  **Embed (Phase 2)** — A durable job queue (persisted in SQLite) dispatches the item to the offscreen document; CLIP generates the embedding via WebGPU.
+5.  **Index** — Embedding is written to the ANN index; row is updated to `status = indexed`. The card transitions from "Indexing…" to "Ready."
 
 **Visual Status Indicators:**
 
@@ -107,7 +109,7 @@ Single-item saves follow a **synchronous indexing pipeline** — the item is not
 | Complete | Card snaps into the grid with a subtle fade-in animation |
 | Error | Card renders with a warning badge; user can retry or discard |
 
-If the offscreen document is terminated by the browser mid-inference (e.g., under memory pressure), the service worker detects the failure via a message timeout and re-spawns the document to retry the embedding step. Partial writes are never committed — the SQLite transaction is rolled back on failure.
+**Failure handling.** Because Phase 1 is durable, any failure in Phase 2 is recoverable. If the offscreen document is terminated mid-inference (memory pressure, browser shutdown, MV3 service worker recycling), the service worker detects the failure via a message-response timeout (default 30s) and re-enqueues the job with exponential backoff (max 5 attempts). On extension startup, the service worker scans for rows with `status = pending_embedding` and resumes work. Items that exhaust retries are surfaced in the UI with a manual retry affordance. SQLite transactions are used to ensure index and metadata updates in Phase 2 commit atomically — no partial index state.
 
 ### Associative and Multi-Modal Search
 
@@ -115,11 +117,12 @@ The search experience is designed to replicate the associative nature of human m
 
 #### Semantic Vector Search
 All saved items are transformed into high-dimensional vector embeddings using a CLIP model with `Transformers.js`.[[4]](#ref4), [[26]](#ref26) These vectors capture the "meaning" of the content by mapping text and images into a shared embedding space.
-*   **Retrieval Mechanism:** Search queries are also embedded into the same vector space. The system calculates the cosine similarity:
+*   **Retrieval Mechanism:** Queries are embedded into the same space and ranked by cosine similarity:
     $$similarity = cos(\theta) = \frac{A \cdot B}{\|A\| \|B\|}$$
-*   **Rank Fusion:** The system implements a hybrid search engine living entirely in the **Offscreen Document**. It merges results from the Vector DB with lexical results from **FlexSearch**.
-    *   **Persistence:** To avoid expensive re-indexing on every launch, the FlexSearch index is periodically serialized and stored in **OPFS**.
-    *   **Performance:** By offloading search to the Offscreen Document, the Side Panel UI remains responsive (60 FPS) even during complex rank-fusion operations. Results are passed to the UI via asynchronous messaging.[[27]](#ref27), [[28]](#ref28)
+*   **ANN Index:** Brute-force cosine over a growing corpus does not meet the <100ms target beyond a few thousand items. Reverie uses an approximate nearest neighbor index (HNSW via `hnswlib-wasm` or equivalent) persisted as a serialized blob in OPFS and rebuilt incrementally as items are added.
+*   **Rank Fusion:** A hybrid search engine in the **Offscreen Document** merges ANN vector results with lexical results from **FlexSearch** using Reciprocal Rank Fusion.
+    *   **Persistence:** Both the HNSW and FlexSearch indexes are serialized to OPFS on a debounced schedule to avoid expensive cold-start rebuilds.
+    *   **Responsiveness:** The Side Panel performs no ranking work itself; it posts queries to the offscreen document and receives ranked IDs via `chrome.runtime` messaging. This keeps the UI thread free for 60 FPS rendering.[[27]](#ref27), [[28]](#ref28)
 
 #### Visual and Contextual Filters
 The AI identifies and indexes visual attributes to allow for advanced discovery:
@@ -148,7 +151,7 @@ To maintain user trust, the system must ensure that data is not trapped within t
 
 ### Backup and Restore Logic
 The extension provides a manual and scheduled backup system.
-*   **Full Database Backup:** Users can export the entire SQLite/OPFS database as a single encrypted blob.[[10]](#ref10), [[32]](#ref32)
+*   **Full Database Backup:** Users can export the entire SQLite/OPFS database as a single blob. Encryption is optional and opt-in: when enabled, the user supplies a passphrase which is stretched via PBKDF2 (≥ 600k iterations) to derive an AES-GCM key. The passphrase is never persisted; losing it means losing the backup. Unencrypted exports are clearly labeled as such in the UI.[[10]](#ref10), [[32]](#ref32)
 *   **Standardized JSON Export:** A portable JSON format using standard schemas for bookmarks and notes, ensuring interoperability with other personal knowledge management (PKM) tools.[[33]](#ref33), [[34]](#ref34)
 *   **Clear and Empty:** A high-level administrative function to securely wipe all local storage and reset the extension state.
 
@@ -162,10 +165,13 @@ A frictionless experience requires that AI processing does not interfere with th
 
 | Performance Metric | Target Threshold | Implementation Detail |
 | :--- | :--- | :--- |
-| **Search Retrieval** | < 100ms | In-memory vector similarity ranking [[5]](#ref5), [[26]](#ref26) |
-| **Embedding Generation** | < 50ms per snippet | WebGPU-accelerated CLIP inference [[4]](#ref4), [[26]](#ref26) |
-| **Model Initialization** | < 1s (Warm) | Caching compiled shaders and model weights [[5]](#ref5) |
-| **UI Responsiveness** | < 16ms (60 FPS) | Offloading all compute to WebWorkers [[3]](#ref3) |
+| **Search Retrieval (p95)** | < 150ms for corpora up to 50k items | HNSW ANN index + RRF fusion in offscreen document [[5]](#ref5), [[26]](#ref26) |
+| **Embedding Generation (warm, p50)** | < 80ms per text snippet; < 150ms per image | WebGPU CLIP inference; INT8/FP16 quantized weights [[4]](#ref4), [[26]](#ref26) |
+| **Model Warm Start** | < 1s | Model weights cached in Cache API; shaders cached by browser [[5]](#ref5) |
+| **Model Cold Start (first run)** | < 30s on broadband | One-time ~150MB CLIP download; progress shown in onboarding |
+| **UI Responsiveness** | < 16ms frame budget (60 FPS) | All inference and ranking offloaded to offscreen document [[3]](#ref3) |
+
+Targets are measured on a reference device (M1 MacBook Air, Chrome stable) with a 10k-item corpus unless noted. Regressions are gated by a benchmark run in CI against fixture data.
 
 ### Privacy and Security
 All processing is local. The system must verify that no search queries or page contents are transmitted over the network.[[27]](#ref27), [[28]](#ref28)
