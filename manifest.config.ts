@@ -1,0 +1,47 @@
+import { defineManifest } from '@crxjs/vite-plugin'
+import packageJson from './package.json'
+
+// Hugging Face CDN origins allowlisted for CLIP model weight downloads.
+// The CSP enforces that no other network destinations are reachable at runtime.
+const HF_ORIGINS = [
+  'https://huggingface.co',
+  'https://cdn-lfs.huggingface.co',
+  'https://cdn-lfs-us-1.huggingface.co',
+].join(' ')
+
+export default defineManifest({
+  manifest_version: 3,
+  name: 'Reverie',
+  version: packageJson.version,
+  description: 'Frictionless capture and semantic retrieval of web content, entirely on-device.',
+
+  background: {
+    service_worker: 'src/background/index.ts',
+    type: 'module',
+  },
+
+  side_panel: {
+    default_path: 'src/panel/index.html',
+  },
+
+  options_page: 'src/options/index.html',
+
+  permissions: [
+    'sidePanel',
+    'offscreen',
+    'contextMenus',
+    'storage',
+    'unlimitedStorage',
+    'scripting',
+    'activeTab',
+  ],
+
+  content_security_policy: {
+    // wasm-unsafe-eval is required for SQLite Wasm and Transformers.js (WASM backend).
+    extension_pages: [
+      "script-src 'self' 'wasm-unsafe-eval'",
+      `connect-src 'self' ${HF_ORIGINS}`,
+      "object-src 'self'",
+    ].join('; '),
+  },
+})
