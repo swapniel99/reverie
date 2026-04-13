@@ -15,6 +15,12 @@ export default defineManifest({
   version: packageJson.version,
   description: 'Frictionless capture and semantic retrieval of web content, entirely on-device.',
 
+  // Required to make chrome.action available in the service worker.
+  // Without this key, chrome.action is undefined and onClicked.addListener throws at install time.
+  action: {
+    default_title: 'Open Reverie',
+  },
+
   background: {
     service_worker: 'src/background/index.ts',
     type: 'module',
