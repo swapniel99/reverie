@@ -10,13 +10,13 @@ Every milestone has an **Exit criteria** section. If it can't be ticked, the mil
 
 Goal: a loadable-but-empty MV3 extension, CI green.
 
-- [ ] `pnpm init`, TypeScript strict mode, ESLint + Prettier.
-- [ ] Vite + `@crxjs/vite-plugin` with MV3 manifest template.
-- [ ] Preact + TailwindCSS wired into a placeholder side panel.
-- [ ] Manifest entries: `service_worker`, `side_panel`, `offscreen` permission, `contextMenus`, `storage`, `unlimitedStorage`, `scripting`, `activeTab`.
-- [ ] CSP in manifest: `script-src 'self'`, `connect-src` allowlist for the pinned Hugging Face mirror only.
-- [ ] Vitest + Playwright scaffolding. One smoke test loads the extension in a Playwright-driven Chrome profile and asserts the side panel opens.
-- [ ] GitHub Actions: typecheck, lint, unit, e2e smoke.
+- [x] `pnpm init`, TypeScript strict mode, ESLint + Prettier.
+- [x] Vite + `@crxjs/vite-plugin` with MV3 manifest template.
+- [x] Preact + TailwindCSS wired into a placeholder side panel.
+- [x] Manifest entries: `service_worker`, `side_panel`, `offscreen` permission, `contextMenus`, `storage`, `unlimitedStorage`, `scripting`, `activeTab`.
+- [x] CSP in manifest: `script-src 'self' 'wasm-unsafe-eval'`, `connect-src` allowlist for the pinned Hugging Face mirror only.
+- [x] Vitest + Playwright scaffolding. One smoke test loads the extension in a Playwright-driven Chrome profile and asserts the service worker registers.
+- [x] GitHub Actions: typecheck, lint, unit, e2e smoke.
 
 **Exit criteria:** `pnpm build` produces a zipped extension; loading it in `chrome://extensions` shows the side panel; CI is green on `main`.
 

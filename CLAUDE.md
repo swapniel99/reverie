@@ -29,7 +29,7 @@ pnpm test src/path/to/file.test.ts
 pnpm test:e2e --grep "test name"
 ```
 
-> Commands above are planned for M0. Until M0 completes, `package.json` does not exist yet.
+> M0 is complete. All commands above are available.
 
 ## Tech Stack
 
