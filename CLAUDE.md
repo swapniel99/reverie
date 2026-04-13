@@ -1,3 +1,7 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # Reverie
 
 A local-first Manifest V3 Chrome extension for frictionless capture and semantic retrieval of web content. All processing, storage, and ML inference happen entirely on-device — no user data leaves the browser.
@@ -7,6 +11,25 @@ A local-first Manifest V3 Chrome extension for frictionless capture and semantic
 - `docs/PRD.md` — product requirements, data schema, performance targets, KPIs
 - `docs/ARCHITECTURE.md` — component design, storage tiers, indexing pipeline, search, messaging protocol, model upgrade procedure
 - `docs/PLAN.md` — milestone-based development plan (M0–M9), each with exit criteria
+
+## Commands
+
+```bash
+pnpm dev          # hot-reload dev build (extension loaded via crxjs)
+pnpm build        # production build → dist/ + zipped extension
+pnpm lint         # ESLint + Prettier check
+pnpm test         # unit tests (Vitest)
+pnpm test:e2e     # e2e tests (Playwright, requires real Chrome profile)
+pnpm test:bench   # performance benchmarks (Vitest bench, CI-gated)
+
+# Run a single unit test file
+pnpm test src/path/to/file.test.ts
+
+# Run a single Playwright test
+pnpm test:e2e --grep "test name"
+```
+
+> Commands above are planned for M0. Until M0 completes, `package.json` does not exist yet.
 
 ## Tech Stack
 
@@ -20,6 +43,22 @@ A local-first Manifest V3 Chrome extension for frictionless capture and semantic
 | Vector index | `hnswlib-wasm` (HNSW, cosine distance), persisted to OPFS |
 | Full-text search | FlexSearch, persisted to OPFS |
 | Tests | Vitest (unit), Playwright (e2e with real Chrome profile) |
+
+## Planned Source Structure
+
+```
+src/
+  background/        # Service worker — event routing, job queue orchestration, MV3 wake-up recovery
+  offscreen/         # Offscreen document — SQLite Wasm, HNSW, FlexSearch, Transformers.js (CLIP)
+  content/           # Content scripts — DOM scraping, Readability extraction, context menu hooks
+  panel/             # Side panel UI (Preact) — search, grid, detail view, Focus Mode, Top of Mind
+  options/           # Options page — onboarding, model download, backup/restore, storage controls
+  shared/
+    envelope.ts      # Typed Envelope<T> — all inter-component messaging
+    constants.ts     # Model ID, embedding dimension, quantization — read from schema_meta, never hardcoded
+    schema.ts        # SQLite schema and migration runner
+manifest.json
+```
 
 ## Architecture Constraints — Non-Negotiable
 
@@ -49,7 +88,68 @@ type Envelope<T = unknown> = {
 };
 ```
 
-Streaming events (job progress, model download) use `chrome.runtime.Port`.
+Streaming events (job progress, model download) use `chrome.runtime.Port`. Requests have a 30s timeout.
+
+## Storage Tiers
+
+| Tier | Backing | Contents |
+| :--- | :--- | :--- |
+| SQLite Wasm + OPFS | OPFS sync access handles | `items`, `tags`, `item_tags`, `jobs`, `schema_meta` |
+| OPFS (raw files) | OPFS | Serialized HNSW blob, FlexSearch blob, backup exports |
+| IndexedDB | Browser-managed | Image/video thumbnail blobs |
+| Cache API | Browser-managed | CLIP model weights |
+
+### Core Schema
+
+```sql
+CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    item_type TEXT CHECK(item_type IN ('article','image','video','product','recipe','highlight')),
+    status TEXT CHECK(status IN ('pending_embedding','indexed','failed')),
+    source_url TEXT,
+    raw_html TEXT, cleaned_html TEXT, plain_text TEXT,
+    embedding BLOB,             -- 512-dim float32 (CLIP ViT-B/32)
+    embedding_model_version TEXT NOT NULL,
+    metadata_json TEXT,         -- schema.org, OpenGraph, extraction results
+    tags_json TEXT,             -- denormalized cache of item_tags join
+    thumbnail_blob_id TEXT,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    retry_count INTEGER DEFAULT 0
+);
+
+CREATE TABLE jobs (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,         -- 'embed' | 'reembed'
+    attempts INTEGER DEFAULT 0,
+    next_run_at INTEGER NOT NULL,
+    last_error TEXT,
+    created_at INTEGER NOT NULL
+);
+
+-- schema_meta stores current_model_version and embedding_dim
+CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+```
+
+## Indexing Pipeline (Two-Phase)
+
+**Phase 1** (sync, durable): content script → service worker → offscreen → single SQLite transaction (`status=pending_embedding` + jobs row) → ACK
+
+**Phase 2** (async, recoverable): job dispatcher polls `jobs WHERE next_run_at <= now` → CLIP embed → single transaction (update `items.embedding`, HNSW insert, FlexSearch insert, `status='indexed'`, delete jobs row) → serialize index blobs to OPFS on debounced 10s idle or 50 mutations
+
+**Retry:** exponential backoff `2^attempts × 1s`, max 5 attempts → `status='failed'`; startup scans for stale pending jobs
+
+## Search Pipeline
+
+All in offscreen document:
+1. `CLIP.encodeText(query)` → 512-dim vector
+2. `HNSW.knn(vec, k=50)` + `FlexSearch.search(q, k=50)` (parallel)
+3. RRF fusion: `score = Σ 1 / (60 + rank)` across both result sets
+4. Apply filters (item_type, date range, tags)
+5. `SQLite.fetch(ids)` → return ranked items
+
+Side panel debounces at 120ms, cancels prior in-flight request by ID.
 
 ## Library Docs
 
