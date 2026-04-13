@@ -1,4 +1,6 @@
-node_modules
+node_modules/
+.claude/
 dist
 *.zip
 .DS_Store
+*.env
