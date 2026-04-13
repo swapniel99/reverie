@@ -176,7 +176,7 @@ The search experience is designed to replicate the associative nature of human m
 All saved items are transformed into high-dimensional vector embeddings using a CLIP model with `Transformers.js`.[[4]](#ref4), [[26]](#ref26) These vectors capture the "meaning" of the content by mapping text and images into a shared embedding space.
 *   **Retrieval Mechanism:** Queries are embedded into the same space and ranked by cosine similarity:
     $$similarity = cos(\theta) = \frac{A \cdot B}{\|A\| \|B\|}$$
-*   **ANN Index:** Brute-force cosine over a growing corpus does not meet the <100ms target beyond a few thousand items. Reverie uses an approximate nearest neighbor index (HNSW via `hnswlib-wasm` or equivalent) persisted as a serialized blob in OPFS and rebuilt incrementally as items are added.
+*   **ANN Index:** Brute-force cosine over a growing corpus does not meet the <100ms target beyond a few thousand items. Reverie uses an approximate nearest neighbor index (HNSW via `hnswlib-wasm` or equivalent) with cosine similarity as the distance metric, persisted as a serialized blob in OPFS and rebuilt incrementally as items are added.
 *   **Rank Fusion:** A hybrid search engine in the **Offscreen Document** merges ANN vector results with lexical results from **FlexSearch** using Reciprocal Rank Fusion.
     *   **Persistence:** Both the HNSW and FlexSearch indexes are serialized to OPFS on a debounced schedule to avoid expensive cold-start rebuilds.
     *   **Responsiveness:** The Side Panel performs no ranking work itself; it posts queries to the offscreen document and receives ranked IDs via `chrome.runtime` messaging. This keeps the UI thread free for 60 FPS rendering.[[27]](#ref27), [[28]](#ref28)
