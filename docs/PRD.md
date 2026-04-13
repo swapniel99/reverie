@@ -83,9 +83,66 @@ Instead of downloading bandwidth-heavy video files, Reverie stores high-quality 
 
 #### Other Content Types
 Reverie handles a diverse range of data through specialized extraction logic:
-*   **Images:** Right-click context menu options to "Save Image" or "Capture Screenshot."
+*   **Images:** Right-click context menu options to "Save Image" or "Capture Screenshot." Titles are derived in order of preference: alt text → filename (for downloads) → page title → timestamp placeholder. A local thumbnail is generated and stored in IndexedDB.
 *   **Text Highlights:** Saving specific quotes or data points with automatic attribution to the source URL.
 *   **Products/Recipes:** Automatic identification of schema.org metadata to extract prices, ingredients, and structured data.[[24]](#ref24)
+
+### User Tagging
+
+Users can add or remove freeform tags on any saved item at any time — at capture, from the grid, or in the detail view. Tags are stored in SQLite and included in the FlexSearch corpus, so a tag name surfaces all matching items in both keyword and hybrid search results. They compose with type and date filters using AND logic and are included in all export formats (YAML frontmatter for Markdown, string array for JSON).
+
+### Item Schema
+
+The core data model for all saved content is defined in SQLite:
+
+```sql
+CREATE TABLE items (
+    id                  INTEGER PRIMARY KEY,
+    title               TEXT NOT NULL,
+    item_type           TEXT NOT NULL CHECK(item_type IN ('article', 'image', 'video', 'product', 'recipe', 'highlight')),
+    status              TEXT NOT NULL DEFAULT 'pending_embedding' CHECK(status IN ('pending_embedding', 'indexed', 'failed')),
+    source_url          TEXT,
+    raw_html            TEXT,
+    cleaned_html        TEXT,
+    plain_text          TEXT,
+    embedding           BLOB NOT NULL,  -- 512-dim float32 array (2KB) for CLIP
+    metadata_json       TEXT,            -- schema.org fields, extraction results
+    tags_json           TEXT,            -- JSON array of tag names, e.g. ["cooking", "inspiration"]
+    thumbnail_blob_id   TEXT,            -- IndexedDB key for image/video thumbnail
+    created_at          INTEGER NOT NULL,  -- Unix timestamp (ms)
+    updated_at          INTEGER NOT NULL,
+    retry_count         INTEGER DEFAULT 0  -- Phase 2 embedding retry counter
+);
+
+CREATE TABLE tags (
+    id      INTEGER PRIMARY KEY,
+    name    TEXT NOT NULL UNIQUE COLLATE NOCASE
+);
+
+CREATE TABLE item_tags (
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (item_id, tag_id)
+);
+```
+
+| Column | Type | Purpose |
+| :--- | :--- | :--- |
+| `id` | INTEGER | Unique item identifier, auto-increment |
+| `title` | TEXT | Display name; derived from metadata or content as fallback |
+| `item_type` | TEXT | Content category; determines extraction logic and UI template |
+| `status` | TEXT | Pipeline state; 'pending_embedding' items are incomplete, 'failed' items can be manually retried |
+| `source_url` | TEXT | Origin URL; null for screenshots/highlights created locally |
+| `raw_html` | TEXT | Original HTML from page scrape (for articles); null for images/videos |
+| `cleaned_html` | TEXT | After Readability.js + DOMPurify; used for the distraction-free view |
+| `plain_text` | TEXT | Extracted text content; indexed by FlexSearch alongside title |
+| `embedding` | BLOB | 512-element float32 vector from CLIP; enables cosine similarity search |
+| `metadata_json` | TEXT | Structured data: schema.org extractions (price, ingredients, yield), dominant colors, extracted entities, video duration, etc. |
+| `tags_json` | TEXT | JSON array of tag names; kept in sync with `item_tags` table on tag add/remove; avoids JOIN for item retrieval |
+| `thumbnail_blob_id` | TEXT | Key to IndexedDB blob for image/video thumbnails; reduces SQLite size |
+| `created_at` | INTEGER | Millisecond timestamp; used for date filtering |
+| `updated_at` | INTEGER | Last modification; updated when tags are added/removed or item is edited |
+| `retry_count` | INTEGER | Incremented on Phase 2 failures; capped at 5; failed items shown in UI with retry button |
 
 ### Indexing Pipeline and Visual Status
 
