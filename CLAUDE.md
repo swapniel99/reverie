@@ -76,6 +76,8 @@ These rules apply to every PR. Violating them breaks the architecture.
 
 6. **Durable two-phase pipeline.** Phase 1 (capture + persist) must complete and ACK before Phase 2 (embed + index) starts. No save is ever lost. See ARCHITECTURE.md §4.
 
+7. **Cross-origin isolation required.** The offscreen document must be served with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without these, `SharedArrayBuffer` and OPFS sync access handles are unavailable, breaking SQLite Wasm.
+
 ## Messaging Protocol
 
 All inter-component communication uses a typed envelope:
@@ -121,7 +123,7 @@ CREATE TABLE items (
 CREATE TABLE jobs (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL,         -- 'embed' | 'reembed'
+    kind TEXT NOT NULL,         -- 'embed' | 'reindex'
     attempts INTEGER DEFAULT 0,
     next_run_at INTEGER NOT NULL,
     last_error TEXT,
@@ -150,6 +152,27 @@ All in offscreen document:
 5. `SQLite.fetch(ids)` → return ranked items
 
 Side panel debounces at 120ms, cancels prior in-flight request by ID.
+
+## Offscreen Document Lifecycle
+
+The offscreen document is task-based, not persistent:
+- Created (reason: `WORKERS` + `DOM_PARSER`) by the service worker on first job or query.
+- Kept alive while jobs are in flight or search is active.
+- **Torn down after 5 minutes of idle** (no jobs, no queries). CLIP weights stay in Cache API; warm re-init is < 1s.
+
+This means any startup code in the offscreen document must be idempotent — it runs on every wake-up.
+
+## Model Upgrade Procedure
+
+When the extension ships a new CLIP model version, the entire corpus must be re-embedded. The state machine (`idle → downloading → reembedding → cutover → done`) lives in `schema_meta` and is resumable across service worker recycles. Key design points:
+
+- A temporary `items.embedding_next BLOB` column holds new vectors until cutover; `items.embedding` serves search throughout.
+- Reembedding uses batch size 32 per WebGPU dispatch and goes through the existing `jobs` queue with `kind = 'reindex'`.
+- Cutover is a single SQLite transaction: rebuild HNSW from `embedding_next`, atomic OPFS blob swap, copy `embedding_next → embedding`, update `schema_meta`.
+- Old weights are retained in Cache API for 7 days to allow hotfix rollback.
+- Items not yet re-embedded fall back to FlexSearch-only ranking during migration.
+
+See ARCHITECTURE.md §12 for the full procedure.
 
 ## Library Docs
 
