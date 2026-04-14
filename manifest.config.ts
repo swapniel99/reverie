@@ -58,4 +58,7 @@ export default defineManifest({
       "object-src 'self'",
     ].join('; '),
   },
-})
+  // COEP/COOP are valid Manifest V3 properties needed for cross-origin isolation;
+  // @crxjs/vite-plugin type definitions have not been updated to include them yet.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+} as any)

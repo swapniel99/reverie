@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { runMigrations, MIGRATIONS } from '../../src/shared/schema'
 import type { DbDriver } from '../../src/shared/schema'
 import {
@@ -18,11 +18,11 @@ function makeDb(initialVersion?: number): {
 } {
   const execCalls: string[] = []
 
-  const db: DbDriver = {
+  const db = {
     exec: vi.fn((sql: string) => {
       execCalls.push(sql.trim())
     }),
-    selectObjects: vi.fn(<T = Record<string, unknown>>(sql: string): T[] => {
+    selectObjects: vi.fn(<T = Record<string, unknown>>(sql: string, _bind?: unknown[]): T[] => {
       // Return the current schema_version if asked
       if (sql.includes("key = 'schema_version'")) {
         if (initialVersion === undefined) return [] as T[]
@@ -30,7 +30,7 @@ function makeDb(initialVersion?: number): {
       }
       return [] as T[]
     }),
-  }
+  } as DbDriver
 
   return { db, execCalls }
 }
