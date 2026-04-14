@@ -1,6 +1,10 @@
 // Service worker: event routing, job queue orchestration, MV3 wake-up recovery.
 
 import type { Envelope } from '../shared/envelope'
+import { sendMessage } from '../shared/messaging'
+import type { InsertItem } from '../offscreen/db'
+import type { ContentRequest, ExtractionResult } from '../content/index'
+import type { ImageMetadata } from '../shared/metadata'
 
 // ─── Cross-origin isolation headers ──────────────────────────────────────────
 //
@@ -65,26 +69,61 @@ async function ensureOffscreenDocument(): Promise<void> {
 // ─── Lifecycle ────────────────────────────────────────────────────────────────
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({
-    id: 'reverie-save-image',
-    title: 'Save Image to Reverie',
-    contexts: ['image'],
-  })
-  chrome.contextMenus.create({
-    id: 'reverie-save-highlight',
-    title: 'Save Highlight to Reverie',
-    contexts: ['selection'],
-  })
-  chrome.contextMenus.create({
-    id: 'reverie-capture-screenshot',
-    title: 'Capture Screenshot to Reverie',
-    contexts: ['page'],
+  // Remove stale menus first to avoid duplicate-id errors on extension reload.
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: 'reverie-save-page',
+      title: 'Save Page to Reverie',
+      contexts: ['page'],
+    })
+    chrome.contextMenus.create({
+      id: 'reverie-save-image',
+      title: 'Save Image to Reverie',
+      contexts: ['image'],
+    })
+    chrome.contextMenus.create({
+      id: 'reverie-save-highlight',
+      title: 'Save Highlight to Reverie',
+      contexts: ['selection'],
+    })
+    chrome.contextMenus.create({
+      id: 'reverie-capture-screenshot',
+      title: 'Capture Screenshot to Reverie',
+      contexts: ['page'],
+    })
   })
   console.log('[Reverie] Extension installed.')
 })
 
-chrome.contextMenus.onClicked.addListener((_info, _tab) => {
-  // Implemented in M3.
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (!tab?.id) return
+  const tabId = tab.id
+
+  switch (info.menuItemId) {
+    case 'reverie-save-page':
+      handleSavePage(tabId).catch((err: Error) => console.error('[Reverie] Save page failed:', err))
+      break
+
+    case 'reverie-save-image':
+      if (info.srcUrl) {
+        handleSaveImage(tabId, info.srcUrl).catch((err: Error) =>
+          console.error('[Reverie] Save image failed:', err)
+        )
+      }
+      break
+
+    case 'reverie-save-highlight':
+      handleSaveHighlight(tabId).catch((err: Error) =>
+        console.error('[Reverie] Save highlight failed:', err)
+      )
+      break
+
+    case 'reverie-capture-screenshot':
+      handleCaptureScreenshot(tab).catch((err: Error) =>
+        console.error('[Reverie] Screenshot failed:', err)
+      )
+      break
+  }
 })
 
 // Open the side panel when the toolbar icon is clicked.
@@ -94,6 +133,140 @@ chrome.action.onClicked.addListener((tab) => {
   }
 })
 
+// ─── Icon pulse ───────────────────────────────────────────────────────────────
+
+/** Show a "capturing" badge on the toolbar icon while a save is in flight. */
+function setBadgeCapturing(tabId: number): void {
+  chrome.action.setBadgeText({ text: '…', tabId })
+  chrome.action.setBadgeBackgroundColor({ color: '#6366f1', tabId }) // accent color
+}
+
+function clearBadge(tabId: number): void {
+  chrome.action.setBadgeText({ text: '', tabId })
+}
+
+// ─── Save handlers ────────────────────────────────────────────────────────────
+
+/** Ask the content script on a tab to extract content and return the result. */
+async function requestExtraction(
+  tabId: number,
+  request: ContentRequest
+): Promise<ExtractionResult> {
+  return new Promise<ExtractionResult>((resolve, reject) => {
+    chrome.tabs.sendMessage(tabId, request, (response: ExtractionResult | null) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message))
+      } else if (response === null) {
+        reject(new Error('[Reverie] Content script returned null'))
+      } else {
+        resolve(response)
+      }
+    })
+  })
+}
+
+/** Persist an item + embed job atomically (Phase 1). Returns itemId. */
+async function persistPhase1(item: InsertItem): Promise<number> {
+  const response = await sendMessage<{ itemId: number; jobId: number }, InsertItem>(
+    'db.phase1.save',
+    item
+  )
+  return response.payload.itemId
+}
+
+async function handleSavePage(tabId: number): Promise<void> {
+  setBadgeCapturing(tabId)
+  try {
+    const extraction = await requestExtraction(tabId, { kind: 'extract.page' })
+    const item = extractionToInsertItem(extraction)
+    await persistPhase1(item)
+  } finally {
+    clearBadge(tabId)
+  }
+}
+
+async function handleSaveImage(tabId: number, imageUrl: string): Promise<void> {
+  setBadgeCapturing(tabId)
+  try {
+    const extraction = await requestExtraction(tabId, {
+      kind: 'extract.image',
+      imageUrl,
+    })
+    const item = extractionToInsertItem(extraction)
+    await persistPhase1(item)
+  } finally {
+    clearBadge(tabId)
+  }
+}
+
+async function handleSaveHighlight(tabId: number): Promise<void> {
+  setBadgeCapturing(tabId)
+  try {
+    const extraction = await requestExtraction(tabId, { kind: 'extract.highlight' })
+    if (!extraction) throw new Error('[Reverie] No text selected')
+    const item = extractionToInsertItem(extraction)
+    await persistPhase1(item)
+  } finally {
+    clearBadge(tabId)
+  }
+}
+
+async function handleCaptureScreenshot(tab: chrome.tabs.Tab): Promise<void> {
+  if (tab.id === undefined || tab.windowId === undefined) return
+  setBadgeCapturing(tab.id)
+  try {
+    // Capture the visible tab as a data URL
+    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' })
+
+    const metadata: ImageMetadata = {
+      source_page_title: tab.title?.trim() || undefined,
+      og_site_name: tab.url ? new URL(tab.url).hostname : undefined,
+    }
+
+    const item: InsertItem = {
+      title: `Screenshot — ${tab.title?.trim() || tab.url || new Date().toISOString()}`,
+      item_type: 'image',
+      source_url: tab.url ?? null,
+      // Store the data URL as the image reference in metadata; thumbnail generated in M5
+      metadata_json: JSON.stringify({ ...metadata, screenshot_data_url: dataUrl }),
+    }
+    await persistPhase1(item)
+  } finally {
+    clearBadge(tab.id)
+  }
+}
+
+// ─── Extraction → InsertItem mapping ─────────────────────────────────────────
+
+function extractionToInsertItem(e: ExtractionResult): InsertItem {
+  const base: InsertItem = {
+    title: e.title,
+    item_type: e.item_type,
+    source_url: e.source_url,
+    metadata_json: JSON.stringify(e.metadata),
+  }
+
+  switch (e.item_type) {
+    case 'article':
+      return {
+        ...base,
+        raw_html: e.raw_html,
+        cleaned_html: e.cleaned_html,
+        plain_text: e.plain_text,
+      }
+    case 'highlight':
+      return { ...base, plain_text: e.plain_text }
+    case 'video':
+    case 'product':
+    case 'recipe':
+      return { ...base, plain_text: e.plain_text }
+    case 'image':
+      return { ...base, source_url: e.image_url }
+    default:
+      return base
+  }
+}
+
 // ─── Message routing ──────────────────────────────────────────────────────────
 
 // Kinds that the offscreen document handles. The SW forwards these after
@@ -102,6 +275,7 @@ const OFFSCREEN_KINDS = new Set([
   'ping',
   'backend.detect',
   // M2 — storage layer
+  'db.phase1.save',
   'db.items.insert',
   'db.items.get',
   'db.items.update',

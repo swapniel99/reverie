@@ -40,6 +40,17 @@ export default defineManifest({
 
   options_page: 'src/options/index.html',
 
+  content_scripts: [
+    {
+      // Injected on every page. Sets up a lightweight chrome.runtime.onMessage listener.
+      // The service worker sends 'extract.page' / 'extract.highlight' / 'extract.image'
+      // to trigger extraction; the content script replies and goes idle.
+      matches: ['<all_urls>'],
+      js: ['src/content/index.ts'],
+      run_at: 'document_idle',
+    },
+  ],
+
   permissions: [
     'sidePanel',
     'offscreen',

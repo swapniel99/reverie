@@ -76,6 +76,12 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
       return { id: message.id, kind: 'db.tags.upsert.response', payload: { id: tagId } }
     }
 
+    case 'db.phase1.save': {
+      await dbReady
+      const result = await repo.saveItemPhase1(message.payload as InsertItem)
+      return { id: message.id, kind: 'db.phase1.save.response', payload: result }
+    }
+
     case 'db.jobs.enqueue': {
       await dbReady
       const { itemId, kind } = message.payload as {

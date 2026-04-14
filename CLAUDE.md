@@ -24,7 +24,7 @@ pnpm test:e2e     # e2e tests (Playwright, requires real Chrome profile)
 pnpm test:bench   # performance benchmarks (Vitest bench, CI-gated)
 
 # Run a single unit test file
-pnpm test src/path/to/file.test.ts
+pnpm test tests/unit/port.test.ts
 
 # Run a single Playwright test
 pnpm test:e2e --grep "test name"
@@ -96,6 +96,10 @@ M0 stubs exist for all directories; implementation fills in per milestone.
 src/
   background/        # Service worker — event routing, job queue orchestration, MV3 wake-up recovery
   offscreen/         # Offscreen document — SQLite Wasm, HNSW, FlexSearch, Transformers.js (CLIP)
+    index.ts         # Message router; handles all db.* and backend.detect kinds
+    db.ts            # DatabaseClient (Worker bridge) + Repository (typed data access)
+    sqlite-worker.ts # Dedicated Web Worker — runs SQLite Wasm via OPFS sync access handles
+    thumbnail-store.ts  # IndexedDB helper for image/video thumbnail blobs
   content/           # Content scripts — DOM scraping, Readability extraction, context menu hooks
   panel/             # Side panel UI (Preact) — search, grid, detail view, Focus Mode, Top of Mind
   options/           # Options page — onboarding, model download, backup/restore, storage controls
@@ -105,6 +109,9 @@ src/
     port.ts          # StreamPort class — consumer-side chrome.runtime.Port wrapper for streaming events
     constants.ts     # Model ID, embedding dimension, quantization — read from schema_meta, never hardcoded
     schema.ts        # SQLite schema and migration runner
+tests/
+  unit/              # Vitest unit tests (mocked chrome APIs; no real browser)
+  e2e/               # Playwright tests (require a real Chrome profile)
 manifest.config.ts   # MV3 manifest (TypeScript, processed by @crxjs/vite-plugin — not a static manifest.json)
 vite.config.ts       # offscreen/index.html added as explicit Rollup input (crxjs doesn't auto-detect it)
 ```
@@ -140,7 +147,7 @@ type Envelope<T = unknown> = {
 };
 ```
 
-Use `sendMessage<TResponse, TPayload>(kind, payload, options?)` from `shared/messaging.ts` — never call `chrome.runtime.sendMessage` directly. The service worker routes to the offscreen document based on `OFFSCREEN_KINDS` (currently `'ping'` and `'backend.detect'`); add new offscreen-bound kinds to that set.
+Use `sendMessage<TResponse, TPayload>(kind, payload, options?)` from `shared/messaging.ts` — never call `chrome.runtime.sendMessage` directly. The service worker routes to the offscreen document based on `OFFSCREEN_KINDS` in `background/index.ts`; **add new offscreen-bound kinds to that set** or the service worker will throw `Unknown message kind`.
 
 Streaming events (job progress, model download) use `chrome.runtime.Port` via the `StreamPort` class in `shared/port.ts`. Connect from a page (panel, options) with `new StreamPort(name)` — the service worker's `chrome.runtime.onConnect` handler manages the other end. Requests have a 30s timeout.
 
@@ -185,6 +192,16 @@ CREATE TABLE jobs (
 -- schema_meta stores current_model_version and embedding_dim
 CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ```
+
+### SQLite Worker Layer
+
+The SQLite database is accessed exclusively through a two-layer stack:
+
+1. **`offscreen/sqlite-worker.ts`** — a dedicated Web Worker that owns the `OpfsDb` handle. Exposes three operations over `postMessage`: `exec` (no return), `selectObjects` (returns rows), `run` (INSERT/UPDATE, returns last row id). Sends `{type:'ready'}` when init completes and `{type:'error'}` on failure.
+2. **`offscreen/db.ts` → `DatabaseClient`** — promise-based bridge to the worker, correlating requests by UUID. Exposes `exec`, `selectObjects`, `run`, and `transaction()` (wraps `BEGIN/COMMIT/ROLLBACK`).
+3. **`offscreen/db.ts` → `Repository`** — typed operations over `items`, `tags`, and `jobs`. All multi-row writes go through `client.transaction()`.
+
+Never bypass this stack. The worker must be the only opener of the OPFS database file.
 
 ## Indexing Pipeline (Two-Phase)
 
