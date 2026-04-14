@@ -200,6 +200,27 @@ Content type is resolved by a layered classifier, in order:
 
 CLIP is explicitly *not* used for structured field extraction — it produces semantic vectors, not parses.
 
+### 5.4 Text Preparation for Embedding
+
+MobileClip has a maximum sequence length of 77 tokens, which is insufficient for full-length articles or highlights. To maximize semantic coverage while respecting this constraint, text items use a **title + excerpt** strategy during Phase 2 embedding:
+
+**By item type:**
+
+| Type | Excerpt Source | Fallback |
+| :--- | :--- | :--- |
+| **Article** | schema.org `description` or OpenGraph `og:description` | First ~150 words of `plain_text` |
+| **Highlight** | The highlighted text itself (user-selected) | N/A |
+| **Video** | Video metadata `description` or `og:description` | Empty |
+| **Product** | schema.org `description` | Empty |
+| **Recipe** | Ingredient list from schema.org | Description metadata |
+| **Image** | Alt text or filename from metadata | Empty |
+
+The combined text (`title + ' ' + excerpt`) is then truncated to ~300 characters (roughly 77 tokens) before being passed to `CLIP.encodeText()`.
+
+**Rationale:** Structured metadata (extracted during Phase 1) is preferred because it's already curated and concise. For articles where metadata is sparse, the first portion of `plain_text` (already cleaned by Readability.js) provides a meaningful semantic summary. This avoids the cost of a separate summarization model at MVP, while leaving the door open for external summarization if search quality analysis indicates it is needed.
+
+The full `plain_text` and `cleaned_html` remain in SQLite for FlexSearch indexing and detail view rendering, so no content is lost — only the embedding text is constrained.
+
 ## 6. Search Architecture
 
 ### 6.1 Query Path
