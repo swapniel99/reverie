@@ -15,8 +15,9 @@ A local-first Manifest V3 Chrome extension for frictionless capture and semantic
 ## Commands
 
 ```bash
-pnpm dev          # hot-reload dev build (extension loaded via crxjs)
-pnpm build        # production build → dist/ + zipped extension
+pnpm dev          # watch-mode build → dist/ (load dist/ as unpacked extension in chrome://extensions)
+pnpm build        # production build → dist/ + reverie.zip
+pnpm typecheck    # tsc --noEmit (both src and node configs)
 pnpm lint         # ESLint + Prettier check
 pnpm test         # unit tests (Vitest)
 pnpm test:e2e     # e2e tests (Playwright, requires real Chrome profile)
@@ -31,6 +32,8 @@ pnpm test:e2e --grep "test name"
 
 > M0 is complete. All commands above are available.
 
+**Dev workflow:** `pnpm dev` runs `vite build --watch` — there is no dev server. Load `dist/` as an unpacked extension in `chrome://extensions`, then reload the extension after each build cycle.
+
 ## Tech Stack
 
 | Layer | Choice |
@@ -44,7 +47,9 @@ pnpm test:e2e --grep "test name"
 | Full-text search | FlexSearch, persisted to OPFS |
 | Tests | Vitest (unit), Playwright (e2e with real Chrome profile) |
 
-## Planned Source Structure
+## Source Structure
+
+M0 stubs exist for all directories; implementation fills in per milestone.
 
 ```
 src/
@@ -57,7 +62,8 @@ src/
     envelope.ts      # Typed Envelope<T> — all inter-component messaging
     constants.ts     # Model ID, embedding dimension, quantization — read from schema_meta, never hardcoded
     schema.ts        # SQLite schema and migration runner
-manifest.json
+manifest.config.ts   # MV3 manifest (TypeScript, processed by @crxjs/vite-plugin — not a static manifest.json)
+vite.config.ts       # offscreen/index.html added as explicit Rollup input (crxjs doesn't auto-detect it)
 ```
 
 ## Architecture Constraints — Non-Negotiable
