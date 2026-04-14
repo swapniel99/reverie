@@ -363,3 +363,24 @@ describe('Repository.saveItemPhase1', () => {
     ).rejects.toThrow('DB locked')
   })
 })
+
+// ─── Repository.clearAll ──────────────────────────────────────────────────────
+
+describe('Repository.clearAll', () => {
+  it('uses a transaction to wipe all core tables', async () => {
+    const client = makeClient()
+    const repo = new Repository(client)
+
+    await repo.clearAll()
+
+    expect(client.transaction).toHaveBeenCalledOnce()
+    // 4 exec calls: items, jobs, tags, item_tags
+    expect(client.exec).toHaveBeenCalledTimes(4)
+
+    const sqls = (client.exec as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])
+    expect(sqls).toContain('DELETE FROM items')
+    expect(sqls).toContain('DELETE FROM jobs')
+    expect(sqls).toContain('DELETE FROM tags')
+    expect(sqls).toContain('DELETE FROM item_tags')
+  })
+})

@@ -310,4 +310,17 @@ export class Repository {
       [attempts, error, nextRunAt, id]
     )
   }
+
+  /**
+   * Wipe all items, jobs, tags, and item_tags from the database.
+   * Useful for development/testing and the "Clear and empty" feature in M8.
+   */
+  async clearAll(): Promise<void> {
+    await this.client.transaction(async () => {
+      await this.client.exec('DELETE FROM items')
+      await this.client.exec('DELETE FROM jobs')
+      await this.client.exec('DELETE FROM tags')
+      await this.client.exec('DELETE FROM item_tags')
+    })
+  }
 }

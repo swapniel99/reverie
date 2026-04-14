@@ -379,6 +379,7 @@ const OFFSCREEN_KINDS = new Set([
   'db.jobs.nextDue',
   'db.jobs.complete',
   'db.jobs.fail',
+  'db.items.clear',
 ])
 
 chrome.runtime.onMessage.addListener((message: Envelope, sender, sendResponse) => {

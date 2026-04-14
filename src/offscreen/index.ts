@@ -136,6 +136,12 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
       return { id: message.id, kind: 'db.jobs.fail.response', payload: null }
     }
 
+    case 'db.items.clear': {
+      await dbReady
+      await repo.clearAll()
+      return { id: message.id, kind: 'db.items.clear.response', payload: null }
+    }
+
     default:
       throw new Error(`[Reverie] Offscreen: unknown message kind "${message.kind}"`)
   }

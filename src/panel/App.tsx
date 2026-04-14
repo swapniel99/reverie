@@ -144,6 +144,23 @@ export function App() {
     }
   }
 
+  async function handleClearAll() {
+    if (!confirm('Are you sure you want to wipe all items? This cannot be undone.')) return
+    setDbBusy(true)
+    setDbStatus(null)
+    try {
+      await sendMessage('db.items.clear', null)
+      setDbStatus('Database wiped.')
+      setInsertedId(null)
+      setFetchedItem(null)
+      await refreshPendingItems()
+    } catch (err) {
+      setDbStatus(`Clear error: ${(err as Error).message}`)
+    } finally {
+      setDbBusy(false)
+    }
+  }
+
   useEffect(() => {
     console.log('[Panel] M3 effect mounted')
     // On mount: fetch items already pending (saved before the panel opened).
@@ -270,13 +287,22 @@ export function App() {
         <p class="text-xs font-medium text-text-tertiary uppercase tracking-wide">
           M3 — Test Phase 1
         </p>
-        <button
-          onClick={handleTestPhase1}
-          disabled={dbBusy}
-          class="rounded bg-accent px-3 py-1.5 text-sm text-accent-fg hover:bg-accent-hover disabled:opacity-50 transition-colors duration-fast ease-smooth"
-        >
-          {dbBusy ? 'Saving…' : 'Test Phase 1 Save'}
-        </button>
+        <div class="flex items-center gap-3 flex-wrap">
+          <button
+            onClick={handleTestPhase1}
+            disabled={dbBusy}
+            class="rounded bg-accent px-3 py-1.5 text-sm text-accent-fg hover:bg-accent-hover disabled:opacity-50 transition-colors duration-fast ease-smooth"
+          >
+            {dbBusy ? 'Saving…' : 'Test Phase 1 Save'}
+          </button>
+          <button
+            onClick={handleClearAll}
+            disabled={dbBusy}
+            class="rounded border border-red-500/50 px-3 py-1.5 text-sm text-red-500 hover:bg-red-500/10 disabled:opacity-40 transition-colors duration-fast ease-smooth"
+          >
+            Clear All
+          </button>
+        </div>
         <p class="text-xs text-text-secondary">
           If this works, the debug message above should update to show "Fetched 1 pending items"
         </p>

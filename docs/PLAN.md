@@ -68,6 +68,7 @@ Goal: the user can save an article, image, or highlight and the row is in SQLite
   3. ACKs the save to the user.
 - [x] Context menu wiring for images, selections, screenshots (`chrome.tabs.captureVisibleTab`).
 - [x] Toolbar icon pulses during capture; side panel receives a `job.status` event and renders a placeholder card with "Indexing…" badge.
+- [x] Database clear helper (`Repository.clearAll()`) for testing; debug button in side panel. Will be moved to Options page in M8.
 
 **Exit criteria:** saving an article on a real page produces a durable row, an `Indexing…` card in the side panel, and a pending `jobs` row. Killing the extension mid-save after ACK and reopening still shows the row.
 
@@ -139,7 +140,7 @@ Goal: user trust guarantees are mechanically verifiable.
 - [ ] Full DB export as a single SQLite blob; optional AES-GCM encryption with PBKDF2 (≥ 600k iterations) from a user passphrase. Clear labeling of unencrypted exports. ([PRD.md §Backup and Restore Logic](PRD.md#backup-and-restore-logic))
 - [ ] JSON export (items + tags array) and Markdown + YAML frontmatter export for text items.
 - [ ] Restore flow with dry-run diff before overwrite.
-- [ ] "Clear and empty" admin action with a double-confirm.
+- [ ] "Clear and empty" admin action in Options page with double-confirm; move from M3 debug panel. Uses `Repository.clearAll()` transactional wipe.
 - [ ] Network audit test: Playwright fixture exercises save + search, asserts only the allowlisted CDN is contacted. Fails the build on any other outbound request.
 - [ ] Storage pressure watcher warns when Reverie exceeds 10% of total disk.
 
