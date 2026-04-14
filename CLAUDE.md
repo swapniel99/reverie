@@ -149,7 +149,10 @@ type Envelope<T = unknown> = {
 
 Use `sendMessage<TResponse, TPayload>(kind, payload, options?)` from `shared/messaging.ts` — never call `chrome.runtime.sendMessage` directly. The service worker routes to the offscreen document based on `OFFSCREEN_KINDS` in `background/index.ts`; **add new offscreen-bound kinds to that set** or the service worker will throw `Unknown message kind`.
 
-Streaming events (job progress, model download) use `chrome.runtime.Port` via the `StreamPort` class in `shared/port.ts`. Connect from a page (panel, options) with `new StreamPort(name)` — the service worker's `chrome.runtime.onConnect` handler manages the other end. Requests have a 30s timeout.
+**Persistent ports** are used for critical operations that must survive service worker suspension:
+- **Phase 1 persistence** — `src/background/index.ts` calls `persistPhase1()` which opens a named port (`'offscreen-persist'`) to the offscreen document. The offscreen document's `onConnect` listener (in `src/offscreen/index.ts`) receives the `db.phase1.save` message through the port and executes an atomic transaction. This is critical because content extraction can take 2–3 seconds, causing the service worker to suspend; a one-shot message would fail when the port closes.
+
+**Streaming events** (job progress, model download) use `chrome.runtime.Port` via the `StreamPort` class in `shared/port.ts`. Connect from a page (panel, options) with `new StreamPort(name)` — the service worker's `chrome.runtime.onConnect` handler manages the other end.
 
 ## Storage Tiers
 
@@ -256,6 +259,17 @@ Reverie uses **`jinaai/jina-clip-v1`** via Transformers.js, producing 512-dim em
 ## Library Docs
 
 **Always use Context7 before writing code that touches:** Transformers.js, `hnswlib-wasm`, `@sqlite.org/sqlite-wasm`, `@crxjs/vite-plugin`, FlexSearch, `@mozilla/readability`, or DOMPurify. APIs in this stack move fast and training data may be stale.
+
+## Testing Strategy
+
+**Unit tests** (Vitest) cover isolated units: extraction helpers, database operations, type conversions, and messaging protocol.
+
+**E2E tests** (Playwright) exercise real Chrome extension lifecycle and user workflows. Critical for detecting **timing-sensitive bugs** that unit tests miss:
+- Service worker suspension during async operations (e.g., long extractions)
+- Port lifecycle and closure timing
+- Message delivery guarantees across component boundaries
+
+**M3 Testing Note:** When Phase 1 saves were failing with "message port closed before a response was received," unit tests all passed. The root cause was service worker suspension during extraction operations. **The issue only surfaced in e2e tests** because they exercise real async timing and actual Chrome message passing. Unit tests mock these APIs and don't simulate suspension. Always add e2e tests for features that involve service worker coordination or long-running async operations.
 
 ## Development Order
 

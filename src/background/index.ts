@@ -249,7 +249,6 @@ async function handleSavePage(tabId: number): Promise<void> {
 
 async function handleSaveImage(tabId: number, imageUrl: string): Promise<void> {
   setBadgeCapturing(tabId)
-  await chrome.alarms.create('save-image-keepalive', { delayInMinutes: 1 })
 
   try {
     const extraction = await requestExtraction(tabId, {
@@ -261,13 +260,11 @@ async function handleSaveImage(tabId: number, imageUrl: string): Promise<void> {
     notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
   } finally {
     clearBadge(tabId)
-    await chrome.alarms.clear('save-image-keepalive')
   }
 }
 
 async function handleSaveHighlight(tabId: number): Promise<void> {
   setBadgeCapturing(tabId)
-  await chrome.alarms.create('save-highlight-keepalive', { delayInMinutes: 1 })
 
   try {
     const extraction = await requestExtraction(tabId, { kind: 'extract.highlight' })
@@ -277,14 +274,12 @@ async function handleSaveHighlight(tabId: number): Promise<void> {
     notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
   } finally {
     clearBadge(tabId)
-    await chrome.alarms.clear('save-highlight-keepalive')
   }
 }
 
 async function handleCaptureScreenshot(tab: chrome.tabs.Tab): Promise<void> {
   if (tab.id === undefined || tab.windowId === undefined) return
   setBadgeCapturing(tab.id)
-  await chrome.alarms.create('screenshot-keepalive', { delayInMinutes: 1 })
 
   try {
     // Capture the visible tab as a data URL
@@ -306,7 +301,6 @@ async function handleCaptureScreenshot(tab: chrome.tabs.Tab): Promise<void> {
     notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
   } finally {
     clearBadge(tab.id)
-    await chrome.alarms.clear('screenshot-keepalive')
   }
 }
 
