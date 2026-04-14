@@ -26,11 +26,11 @@ Goal: a loadable-but-empty MV3 extension, CI green.
 
 Goal: every component talks to every other component through the typed envelope, with nothing to say yet.
 
-- [ ] Implement the `Envelope<T>` request/response wrapper on both sides, with request correlation IDs, timeout, and `AbortSignal`-style cancellation. ([ARCHITECTURE.md §7](ARCHITECTURE.md#7-messaging-protocol))
-- [ ] Service worker registers `chrome.runtime.onMessage`, context menus ("Save Image", "Capture Screenshot", "Save Highlight"), and a placeholder `ensureOffscreenDocument()` helper with reason `WORKERS` + `DOM_PARSER`.
-- [ ] Offscreen document entry point; responds to `ping` and `backend.detect` messages.
-- [ ] `chrome.runtime.Port` wrapper for streaming progress events (used later by job status and model download).
-- [ ] Content script loader using `chrome.scripting.executeScript` on demand (not persistent). Echoes a test payload back through the service worker.
+- [x] Implement the `Envelope<T>` request/response wrapper on both sides, with request correlation IDs, timeout, and `AbortSignal`-style cancellation. ([ARCHITECTURE.md §7](ARCHITECTURE.md#7-messaging-protocol))
+- [x] Service worker registers `chrome.runtime.onMessage`, context menus ("Save Image", "Capture Screenshot", "Save Highlight"), and a placeholder `ensureOffscreenDocument()` helper with reason `WORKERS` + `DOM_PARSER`.
+- [x] Offscreen document entry point; responds to `ping` and `backend.detect` messages.
+- [x] `chrome.runtime.Port` wrapper for streaming progress events (used later by job status and model download).
+- [x] Content script loader using `chrome.scripting.executeScript` on demand (not persistent). Echoes a test payload back through the service worker.
 
 **Exit criteria:** from the side panel, a button round-trips a message through service worker → offscreen document and back, with typed payloads and a working 30s timeout.
 
