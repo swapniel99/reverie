@@ -51,7 +51,7 @@ The inference pipeline follows a detection-and-fallback logic:
 2.  **WASM with SIMD + Threads (Fallback):** Multi-threaded CPU execution via SharedArrayBuffer; typically 3–5x slower than WebGPU.[[3]](#ref3)
 3.  **WASM (Legacy Fallback):** Single-threaded CPU execution for maximum compatibility.[[3]](#ref3)
 
-Model weights are quantized to INT8 for the WASM path (broad ONNX Runtime operator coverage) and FP16 where WebGPU operator support permits, balancing memory footprint against accuracy.[[4]](#ref4), [[5]](#ref5) This is critical for browser environments where the total memory allocated to a single tab or offscreen document is finite.
+Model weights are quantized to Q4 by default across all backends, balancing memory footprint against accuracy. FP32 is available on WebGPU for maximum accuracy at higher memory cost.[[4]](#ref4), [[5]](#ref5) This is critical for browser environments where the total memory allocated to a single tab or offscreen document is finite.
 
 ### Auto-Categorization and Multi-Modal Understanding
 
@@ -223,7 +223,7 @@ A frictionless experience requires that AI processing does not interfere with th
 | Performance Metric | Target Threshold | Implementation Detail |
 | :--- | :--- | :--- |
 | **Search Retrieval (p95)** | < 150ms for corpora up to 50k items | HNSW ANN index + RRF fusion in offscreen document [[5]](#ref5), [[26]](#ref26) |
-| **Embedding Generation (warm, p50)** | < 80ms per text snippet; < 150ms per image | WebGPU CLIP inference; INT8/FP16 quantized weights [[4]](#ref4), [[26]](#ref26) |
+| **Embedding Generation (warm, p50)** | < 80ms per text snippet; < 150ms per image | WebGPU CLIP inference (`jinaai/jina-clip-v1`); Q4 quantized weights (default) [[4]](#ref4), [[26]](#ref26) |
 | **Model Warm Start** | < 1s | Model weights cached in Cache API; shaders cached by browser [[5]](#ref5) |
 | **Model Cold Start (first run)** | < 30s on broadband | One-time ~150MB CLIP download; progress shown in onboarding |
 | **UI Responsiveness** | < 16ms frame budget (60 FPS) | All inference and ranking offloaded to offscreen document [[3]](#ref3) |

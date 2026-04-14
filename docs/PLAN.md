@@ -92,7 +92,7 @@ Goal: a minimally usable UI on top of Phase 1 data.
 
 Goal: CLIP loaded and encoding in the offscreen document, behind the right backend.
 
-- [ ] Integrate Transformers.js; verify the model ID. **Check Context7 for the latest Transformers.js API** before wiring (`pipeline`, `RawImage`, WebGPU flags — these have shifted across minor versions).
+- [ ] Integrate Transformers.js with `jinaai/jina-clip-v1` (`CLIPTextModelWithProjection` + `CLIPVisionModelWithProjection` + `AutoTokenizer`). **Check Context7 for the latest Transformers.js API** before wiring (`RawImage`, `Tensor`, WebGPU flags — these have shifted across minor versions). Note: `AutoProcessor` does not support `JinaCLIPImageProcessor`; image preprocessing is manual (resize → center-crop 224×224 → normalize → float32 Tensor).
 - [ ] Backend selection at init: WebGPU (FP32 or Q4) → WASM+SIMD+threads (Q4) → WASM single-thread (Q4). ([ARCHITECTURE.md §5.2](ARCHITECTURE.md#52-backend-selection))
 - [ ] Model download flow: onboarding screen with progress events over a `Port`, weights cached via the Cache API, CSP-allowlisted origin only.
 - [ ] Warm-start check: second load under 1s on the reference device.

@@ -162,9 +162,11 @@ The durable two-phase pipeline is the load-bearing correctness guarantee: **no u
 
 ### 5.1 Model Selection and Loading
 
-Reverie ships with a lightweight CLIP variant via Transformers.js: **Xenova/mobileclip_s2** or **Xenova/mobileclip_blt**, giving a shared 512-dim text/image embedding space. Weights are fetched once from Hugging Face (or a pinned mirror allowlisted in the CSP) and cached via the Cache API.
+Reverie uses **`jinaai/jina-clip-v1`** via Transformers.js, giving a shared 512-dim text/image embedding space. The model supports up to **8192 tokens** architecturally; the active limit is controlled by `TEXT_MAX_LENGTH` in `constants.ts` (default: 512, configurable without a model change). Weights are fetched once from Hugging Face (or a pinned mirror allowlisted in the CSP) and cached via the Cache API.
 
-**Quantization:** Only FP32 and Q4 quantizations are supported for MobileClip; other quantization schemes cause operator incompatibility in Transformers.js. Both backends can use either format; the choice trades off speed vs. memory footprint.
+**Quantization:** Q4 is the default across all backends (set in `constants.ts`). FP32 is available on WebGPU for maximum accuracy at higher memory cost.
+
+**Image preprocessing:** `AutoProcessor` does not support `JinaCLIPImageProcessor`. Images must be manually preprocessed: resize (shortest side → 224px, bicubic), center-crop to 224×224, normalize with Jina CLIP constants (mean `[0.48145466, 0.4578275, 0.40821073]`, std `[0.26862954, 0.26130258, 0.27577711]`), and passed as a `[1, 3, 224, 224]` float32 `Tensor` to `CLIPVisionModelWithProjection`.
 
 First-run download is ~40–60 MB (Q4) to ~150 MB (FP32) and gated behind an onboarding progress screen.
 
@@ -176,7 +178,7 @@ At offscreen-document initialization:
 if (navigator.gpu && await gpu.requestAdapter()) {
   // WebGPU — fastest backend
   backend = 'webgpu';
-  dtype = 'fp32'; // or 'q4' for lower memory; ~30–80ms text, ~80–150ms image (FP32)
+  dtype = 'q4'; // default; use 'fp32' for maximum accuracy at the cost of higher memory
 } else if (crossOriginIsolated && SharedArrayBuffer) {
   // WASM + SIMD + threads — ~3–5x slower than WebGPU
   backend = 'wasm';
@@ -202,24 +204,24 @@ CLIP is explicitly *not* used for structured field extraction — it produces se
 
 ### 5.4 Text Preparation for Embedding
 
-MobileClip has a maximum sequence length of 77 tokens, which is insufficient for full-length articles or highlights. To maximize semantic coverage while respecting this constraint, text items use a **title + excerpt** strategy during Phase 2 embedding:
+`jinaai/jina-clip-v1` supports up to **8192 tokens** architecturally. The active limit is `TEXT_MAX_LENGTH` in `constants.ts` (default: 512), which controls the `max_length` passed to the tokenizer. This is intentionally configurable — raising it requires no model change, only tuning the constant against the embedding latency budget. Text items use a **title + full excerpt** strategy during Phase 2 embedding:
 
 **By item type:**
 
-| Type | Excerpt Source | Fallback |
+| Type | Embedding Text | Fallback |
 | :--- | :--- | :--- |
-| **Article** | schema.org `description` or OpenGraph `og:description` | First ~150 words of `plain_text` |
+| **Article** | `title` + schema.org `description` or `og:description` | `title` + first ~500 words of `plain_text` |
 | **Highlight** | The highlighted text itself (user-selected) | N/A |
-| **Video** | Video metadata `description` or `og:description` | Empty |
-| **Product** | schema.org `description` | Empty |
-| **Recipe** | Ingredient list from schema.org | Description metadata |
-| **Image** | Alt text or filename from metadata | Empty |
+| **Video** | `title` + video metadata `description` or `og:description` | `title` only |
+| **Product** | `title` + schema.org `description` | `title` only |
+| **Recipe** | `title` + ingredient list from schema.org | `title` + `description` metadata |
+| **Image** | Alt text or filename from metadata | Page title |
 
-The combined text (`title + ' ' + excerpt`) is then truncated to ~300 characters (roughly 77 tokens) before being passed to `CLIP.encodeText()`.
+The combined text is tokenized with `max_length: TEXT_MAX_LENGTH` (from `constants.ts`), `padding: true`, `truncation: true`. At the default 512-token limit (~2000 characters), full metadata descriptions and substantial excerpts fit without semantic loss; the limit can be raised toward 8192 if benchmarks show a quality gain worth the latency cost.
 
-**Rationale:** Structured metadata (extracted during Phase 1) is preferred because it's already curated and concise. For articles where metadata is sparse, the first portion of `plain_text` (already cleaned by Readability.js) provides a meaningful semantic summary. This avoids the cost of a separate summarization model at MVP, while leaving the door open for external summarization if search quality analysis indicates it is needed.
+**Rationale:** Keeping `TEXT_MAX_LENGTH` as a named constant rather than hardcoding 512 means the embedding budget can be tuned independently of a model change. The 512 default is a conservative starting point that fits the 80ms warm-embed budget; raising it is a one-line change with a benchmark gate.
 
-The full `plain_text` and `cleaned_html` remain in SQLite for FlexSearch indexing and detail view rendering, so no content is lost — only the embedding text is constrained.
+The full `plain_text` and `cleaned_html` remain in SQLite for FlexSearch indexing and detail view rendering; no content is lost.
 
 ## 6. Search Architecture
 
