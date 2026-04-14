@@ -40,16 +40,16 @@ Goal: every component talks to every other component through the typed envelope,
 
 Goal: SQLite Wasm on OPFS, schema migrated, a trivial row round-trips from the side panel.
 
-- [ ] Bundle `@sqlite.org/sqlite-wasm` and host it in a dedicated Web Worker using OPFS sync access handles. ([ARCHITECTURE.md §3.1](ARCHITECTURE.md#31-storage-tiers))
-- [ ] Cross-origin isolation headers verified so `SharedArrayBuffer` and sync access handles are available.
-- [ ] Migration runner keyed off `schema_meta(key, value)`. Migration `0001_init`:
+- [x] Bundle `@sqlite.org/sqlite-wasm` and host it in a dedicated Web Worker using OPFS sync access handles. ([ARCHITECTURE.md §3.1](ARCHITECTURE.md#31-storage-tiers))
+- [x] Cross-origin isolation headers verified so `SharedArrayBuffer` and sync access handles are available.
+- [x] Migration runner keyed off `schema_meta(key, value)`. Migration `0001_init`:
   - `items`, `tags`, `item_tags` per [PRD.md §Item Schema](PRD.md#item-schema).
   - `jobs` and indexes per [ARCHITECTURE.md §3.2](ARCHITECTURE.md#32-schema).
   - `items.embedding_model_version` column from day one ([ARCHITECTURE.md §12.1](ARCHITECTURE.md#121-schema-support)).
   - `schema_meta` seeded with `current_model_version`.
-- [ ] Repository layer in the offscreen document exposing `items.insert`, `items.get`, `items.update`, `tags.upsert`, `jobs.enqueue`, `jobs.nextDue`, `jobs.complete`, `jobs.fail`. All write paths use explicit transactions.
-- [ ] `navigator.storage.persist()` prompt gated behind onboarding.
-- [ ] IndexedDB helper for thumbnail blobs keyed by `thumbnail_blob_id`.
+- [x] Repository layer in the offscreen document exposing `items.insert`, `items.get`, `items.update`, `tags.upsert`, `jobs.enqueue`, `jobs.nextDue`, `jobs.complete`, `jobs.fail`. All write paths use explicit transactions.
+- [x] `navigator.storage.persist()` prompt gated behind onboarding.
+- [x] IndexedDB helper for thumbnail blobs keyed by `thumbnail_blob_id`.
 
 **Exit criteria:** side panel can create a dummy `items` row through the message bus and read it back; `navigator.storage.estimate()` reported in the settings page; migration is idempotent across reloads.
 
