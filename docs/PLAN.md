@@ -93,10 +93,10 @@ Goal: a minimally usable UI on top of Phase 1 data.
 Goal: CLIP loaded and encoding in the offscreen document, behind the right backend.
 
 - [ ] Integrate Transformers.js; verify the model ID. **Check Context7 for the latest Transformers.js API** before wiring (`pipeline`, `RawImage`, WebGPU flags — these have shifted across minor versions).
-- [ ] Backend selection at init: WebGPU (FP16) → WASM+SIMD+threads (INT8) → WASM single-thread (INT8). ([ARCHITECTURE.md §5.2](ARCHITECTURE.md#52-backend-selection))
+- [ ] Backend selection at init: WebGPU (FP32 or Q4) → WASM+SIMD+threads (Q4) → WASM single-thread (Q4). ([ARCHITECTURE.md §5.2](ARCHITECTURE.md#52-backend-selection))
 - [ ] Model download flow: onboarding screen with progress events over a `Port`, weights cached via the Cache API, CSP-allowlisted origin only.
 - [ ] Warm-start check: second load under 1s on the reference device.
-- [ ] `clip.encodeText(string)` and `clip.encodeImage(ImageBitmap)` exposed through the message bus; returns `Float16Array` with dimension read from `schema_meta`, not hardcoded.
+- [ ] `clip.encodeText(string)` and `clip.encodeImage(ImageBitmap)` exposed through the message bus; returns a `Float32Array` (FP32) or quantized vector (Q4) with dimension read from `schema_meta`, not hardcoded.
 - [ ] Settings page surfaces the selected backend and measured cold/warm start.
 
 **Exit criteria:** an ad-hoc "embed this text" test call returns a d-dim vector in < 80 ms warm on the reference device; cold start banner works; no network calls outside the allowlisted CDN (asserted by a Puppeteer network audit).
@@ -108,7 +108,7 @@ Goal: CLIP loaded and encoding in the offscreen document, behind the right backe
 Goal: pending items become searchable, and failures are survivable.
 
 - [ ] Job dispatcher in the service worker: on wake-up, scan `jobs WHERE next_run_at <= now AND attempts < 5`, dispatch in FIFO order with a 30s response timeout.
-- [ ] Offscreen job executor: load item, compute embedding, update `items.embedding` + `items.embedding_model_version` + `status='indexed'`, delete the `jobs` row — all in one transaction. ([ARCHITECTURE.md §4](ARCHITECTURE.md#4-indexing-pipeline))
+- [ ] Offscreen job executor: load item, prepare embedding text via title + excerpt strategy ([ARCHITECTURE.md §5.4](ARCHITECTURE.md#54-text-preparation-for-embedding)), compute embedding, update `items.embedding` + `items.embedding_model_version` + `status='indexed'`, delete the `jobs` row — all in one transaction. ([ARCHITECTURE.md §4](ARCHITECTURE.md#4-indexing-pipeline))
 - [ ] HNSW via `hnswlib-wasm` with cosine distance, persisted as an OPFS blob, debounced flush (10 s idle or 50 mutations).
 - [ ] FlexSearch over `title + plain_text + tags`, persisted to OPFS on the same debounced schedule.
 - [ ] Retry with exponential backoff (`2^attempts * 1s`, cap 5 attempts), then `status='failed'` with manual retry UI.
