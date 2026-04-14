@@ -66,7 +66,7 @@ Under active development. See [`docs/PLAN.md`](docs/PLAN.md) for the milestone r
 | :--- | :--- | :--- |
 | M0 | Toolchain & repo scaffolding | ✅ Done |
 | M1 | Messaging skeleton | ✅ Done |
-| M2 | Storage layer (SQLite + OPFS) | 🔲 |
+| M2 | Storage layer (SQLite + OPFS) | ✅ Done |
 | M3 | Capture pipeline Phase 1 | 🔲 |
 | M4 | Side panel shell UI | 🔲 |
 | M5 | ML runtime + CLIP | 🔲 |

@@ -6,6 +6,23 @@
 // 5 minutes of idle and re-created on the next job or query.
 
 import type { Envelope } from '../shared/envelope'
+import { DatabaseClient, Repository } from './db'
+import type { InsertItem } from './db'
+
+// ─── Database initialisation ──────────────────────────────────────────────────
+
+const dbClient = new DatabaseClient()
+const repo = new Repository(dbClient)
+
+// Wait for the SQLite worker to open the DB and run migrations before handling
+// any db.* messages. The promise is awaited in handleMessage for those kinds.
+const dbReady = dbClient.ready()
+
+dbReady.catch((err: Error) => {
+  console.error('[Offscreen] DB init failed:', err)
+})
+
+// ─── Message router ───────────────────────────────────────────────────────────
 
 chrome.runtime.onMessage.addListener((message: Envelope, _sender, sendResponse) => {
   // Only handle messages explicitly routed to the offscreen document.
@@ -27,6 +44,69 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
     case 'backend.detect':
       return { id: message.id, kind: 'backend.detect.response', payload: await detectBackend() }
 
+    // ── Storage ───────────────────────────────────────────────────────────────
+
+    case 'db.items.insert': {
+      await dbReady
+      const id = await repo.insertItem(message.payload as InsertItem)
+      return { id: message.id, kind: 'db.items.insert.response', payload: { id } }
+    }
+
+    case 'db.items.get': {
+      await dbReady
+      const { id: itemId } = message.payload as { id: number }
+      const item = await repo.getItem(itemId)
+      return { id: message.id, kind: 'db.items.get.response', payload: item }
+    }
+
+    case 'db.items.update': {
+      await dbReady
+      const { id: itemId, fields } = message.payload as {
+        id: number
+        fields: Parameters<Repository['updateItem']>[1]
+      }
+      await repo.updateItem(itemId, fields)
+      return { id: message.id, kind: 'db.items.update.response', payload: null }
+    }
+
+    case 'db.tags.upsert': {
+      await dbReady
+      const { name } = message.payload as { name: string }
+      const tagId = await repo.upsertTag(name)
+      return { id: message.id, kind: 'db.tags.upsert.response', payload: { id: tagId } }
+    }
+
+    case 'db.jobs.enqueue': {
+      await dbReady
+      const { itemId, kind } = message.payload as {
+        itemId: number
+        kind: Parameters<Repository['enqueueJob']>[1]
+      }
+      const jobId = await repo.enqueueJob(itemId, kind)
+      return { id: message.id, kind: 'db.jobs.enqueue.response', payload: { id: jobId } }
+    }
+
+    case 'db.jobs.nextDue': {
+      await dbReady
+      const { limit } = (message.payload ?? {}) as { limit?: number }
+      const jobs = await repo.nextDueJobs(limit)
+      return { id: message.id, kind: 'db.jobs.nextDue.response', payload: jobs }
+    }
+
+    case 'db.jobs.complete': {
+      await dbReady
+      const { id: jobId } = message.payload as { id: number }
+      await repo.completeJob(jobId)
+      return { id: message.id, kind: 'db.jobs.complete.response', payload: null }
+    }
+
+    case 'db.jobs.fail': {
+      await dbReady
+      const { id: jobId, error } = message.payload as { id: number; error: string }
+      await repo.failJob(jobId, error)
+      return { id: message.id, kind: 'db.jobs.fail.response', payload: null }
+    }
+
     default:
       throw new Error(`[Reverie] Offscreen: unknown message kind "${message.kind}"`)
   }
@@ -42,7 +122,6 @@ type BackendInfo = {
 async function detectBackend(): Promise<BackendInfo> {
   const isolated = crossOriginIsolated
 
-  // WebGPU: fastest, FP32 or Q4.
   if ('gpu' in navigator) {
     try {
       const gpu = navigator.gpu as { requestAdapter(): Promise<unknown> }
@@ -53,11 +132,9 @@ async function detectBackend(): Promise<BackendInfo> {
     }
   }
 
-  // WASM + SIMD + threads: requires crossOriginIsolated and SharedArrayBuffer.
   if (isolated && typeof SharedArrayBuffer !== 'undefined') {
     return { backend: 'wasm-threads', crossOriginIsolated: isolated }
   }
 
-  // WASM single-thread: legacy fallback.
   return { backend: 'wasm', crossOriginIsolated: isolated }
 }

@@ -14,4 +14,10 @@ export default defineConfig({
       },
     },
   },
+  // Prevent Vite from pre-bundling sqlite-wasm. It uses import.meta.url internally
+  // to resolve the .wasm binary, which only works correctly when the package is loaded
+  // as-is rather than through Vite's optimiser.
+  optimizeDeps: {
+    exclude: ['@sqlite.org/sqlite-wasm'],
+  },
 })
