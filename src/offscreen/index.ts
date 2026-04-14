@@ -24,6 +24,7 @@ dbReady.catch((err: Error) => {
 
 // ─── Message router ───────────────────────────────────────────────────────────
 
+// Handle one-shot messages
 chrome.runtime.onMessage.addListener((message: Envelope, _sender, sendResponse) => {
   // Only handle messages explicitly routed to the offscreen document.
   if (message.target !== 'offscreen') return false
@@ -34,6 +35,22 @@ chrome.runtime.onMessage.addListener((message: Envelope, _sender, sendResponse) 
       sendResponse({ id: message.id, kind: 'error', payload: { message: err.message } })
     )
   return true // keep the channel open for async responses
+})
+
+// Handle persistent port connections (for operations that survive service worker suspension)
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'offscreen-persist') return
+
+  port.onMessage.addListener(async (message: any) => {
+    try {
+      await dbReady
+      const response = await handleMessage(message as Envelope)
+      port.postMessage({ ok: true, result: response.payload })
+    } catch (err: unknown) {
+      console.error('[Offscreen] Port message handler error:', err)
+      port.postMessage({ ok: false, error: (err as Error).message })
+    }
+  })
 })
 
 async function handleMessage(message: Envelope): Promise<Envelope> {
@@ -57,6 +74,12 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
       const { id: itemId } = message.payload as { id: number }
       const item = await repo.getItem(itemId)
       return { id: message.id, kind: 'db.items.get.response', payload: item }
+    }
+
+    case 'db.items.listPending': {
+      await dbReady
+      const items = await repo.listPendingItems()
+      return { id: message.id, kind: 'db.items.listPending.response', payload: items }
     }
 
     case 'db.items.update': {

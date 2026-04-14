@@ -1,7 +1,6 @@
 // Service worker: event routing, job queue orchestration, MV3 wake-up recovery.
 
 import type { Envelope } from '../shared/envelope'
-import { sendMessage } from '../shared/messaging'
 import type { InsertItem } from '../offscreen/db'
 import type { ContentRequest, ExtractionResult } from '../content/index'
 import type { ImageMetadata } from '../shared/metadata'
@@ -53,15 +52,22 @@ async function ensureOffscreenDocument(): Promise<void> {
 
   if (creatingOffscreen) return creatingOffscreen
 
-  creatingOffscreen = chrome.offscreen
-    .createDocument({
-      url,
-      reasons: [chrome.offscreen.Reason.WORKERS, chrome.offscreen.Reason.DOM_PARSER],
-      justification: 'SQLite Wasm, HNSW, FlexSearch, and Transformers.js compute host',
-    })
-    .finally(() => {
+  creatingOffscreen = (async () => {
+    try {
+      await chrome.offscreen.createDocument({
+        url,
+        reasons: [chrome.offscreen.Reason.WORKERS, chrome.offscreen.Reason.DOM_PARSER],
+        justification: 'SQLite Wasm, HNSW, FlexSearch, and Transformers.js compute host',
+      })
+      // Small delay to let the offscreen document initialize and be ready for messages
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    } catch (err) {
+      console.error('[Reverie] Offscreen creation failed:', err)
+      throw err
+    } finally {
       creatingOffscreen = null
-    })
+    }
+  })()
 
   return creatingOffscreen
 }
@@ -179,11 +185,37 @@ type JobStatusPayload = {
  * Returns both ids so callers can broadcast a job.status event.
  */
 async function persistPhase1(item: InsertItem): Promise<{ itemId: number; jobId: number }> {
-  const response = await sendMessage<{ itemId: number; jobId: number }, InsertItem>(
-    'db.phase1.save',
-    item
-  )
-  return response.payload
+  await ensureOffscreenDocument()
+
+  const port = chrome.runtime.connect({ name: 'offscreen-persist' })
+
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      port.disconnect()
+      reject(new Error('[Reverie] persistPhase1 port timeout'))
+    }, 30_000)
+
+    port.onMessage.addListener((response: any) => {
+      clearTimeout(timer)
+      port.disconnect()
+
+      if (response.ok) {
+        resolve(response.result)
+      } else {
+        reject(new Error(response.error))
+      }
+    })
+
+    port.onDisconnect.addListener(() => {
+      clearTimeout(timer)
+      reject(new Error('[Reverie] persistPhase1 port disconnected unexpectedly'))
+    })
+
+    port.postMessage({
+      kind: 'db.phase1.save',
+      payload: item,
+    })
+  })
 }
 
 /** Notify the side panel (if open) that a new item is pending embedding. */
@@ -203,6 +235,13 @@ async function handleSavePage(tabId: number): Promise<void> {
     const item = extractionToInsertItem(extraction)
     const { itemId, jobId } = await persistPhase1(item)
     notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
+  } catch (err: unknown) {
+    console.error('[Reverie] Save page failed:', err)
+    broadcastPort('debug', {
+      id: crypto.randomUUID(),
+      kind: 'debug.error',
+      payload: { message: `Save page error: ${(err as Error).message}` },
+    })
   } finally {
     clearBadge(tabId)
   }
@@ -210,6 +249,8 @@ async function handleSavePage(tabId: number): Promise<void> {
 
 async function handleSaveImage(tabId: number, imageUrl: string): Promise<void> {
   setBadgeCapturing(tabId)
+  await chrome.alarms.create('save-image-keepalive', { delayInMinutes: 1 })
+
   try {
     const extraction = await requestExtraction(tabId, {
       kind: 'extract.image',
@@ -220,11 +261,14 @@ async function handleSaveImage(tabId: number, imageUrl: string): Promise<void> {
     notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
   } finally {
     clearBadge(tabId)
+    await chrome.alarms.clear('save-image-keepalive')
   }
 }
 
 async function handleSaveHighlight(tabId: number): Promise<void> {
   setBadgeCapturing(tabId)
+  await chrome.alarms.create('save-highlight-keepalive', { delayInMinutes: 1 })
+
   try {
     const extraction = await requestExtraction(tabId, { kind: 'extract.highlight' })
     if (!extraction) throw new Error('[Reverie] No text selected')
@@ -233,12 +277,15 @@ async function handleSaveHighlight(tabId: number): Promise<void> {
     notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
   } finally {
     clearBadge(tabId)
+    await chrome.alarms.clear('save-highlight-keepalive')
   }
 }
 
 async function handleCaptureScreenshot(tab: chrome.tabs.Tab): Promise<void> {
   if (tab.id === undefined || tab.windowId === undefined) return
   setBadgeCapturing(tab.id)
+  await chrome.alarms.create('screenshot-keepalive', { delayInMinutes: 1 })
+
   try {
     // Capture the visible tab as a data URL
     const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' })
@@ -259,6 +306,7 @@ async function handleCaptureScreenshot(tab: chrome.tabs.Tab): Promise<void> {
     notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
   } finally {
     clearBadge(tab.id)
+    await chrome.alarms.clear('screenshot-keepalive')
   }
 }
 
@@ -305,6 +353,7 @@ const OFFSCREEN_KINDS = new Set([
   'db.items.insert',
   'db.items.get',
   'db.items.update',
+  'db.items.listPending',
   'db.tags.upsert',
   'db.jobs.enqueue',
   'db.jobs.nextDue',

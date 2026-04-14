@@ -59,6 +59,7 @@ export default defineManifest({
     'unlimitedStorage',
     'scripting',
     'activeTab',
+    'alarms',
   ],
 
   content_security_policy: {

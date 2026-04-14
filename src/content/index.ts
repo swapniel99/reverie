@@ -528,24 +528,35 @@ function extractPage(): ExtractionResult {
 
 // ─── Message listener ─────────────────────────────────────────────────────────
 
+// Synchronously register listener at module load time
 chrome.runtime.onMessage.addListener(
   (message: ContentRequest, _sender, sendResponse: (result: ExtractionResult | null) => void) => {
-    switch (message.kind) {
-      case 'extract.page':
-        sendResponse(extractPage())
-        break
+    try {
+      switch (message.kind) {
+        case 'extract.page':
+          sendResponse(extractPage())
+          break
 
-      case 'extract.highlight':
-        sendResponse(extractHighlight())
-        break
+        case 'extract.highlight':
+          sendResponse(extractHighlight())
+          break
 
-      case 'extract.image':
-        sendResponse(extractImage(message.imageUrl))
-        break
+        case 'extract.image':
+          sendResponse(extractImage(message.imageUrl))
+          break
 
-      default:
-        return false // not handled
+        default:
+          return false // not handled
+      }
+    } catch (err) {
+      console.error('[Content] Extraction error:', err)
+      sendResponse(null)
     }
     return false // responses are synchronous (Readability is sync)
   }
 )
+
+// Export onExecute for crxjs loader (no-op, listener already registered above)
+export function onExecute() {
+  // Listener is already registered synchronously above
+}

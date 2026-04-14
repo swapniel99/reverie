@@ -30,7 +30,7 @@ pnpm test tests/unit/port.test.ts
 pnpm test:e2e --grep "test name"
 ```
 
-> M0, M1, and M2 are complete. All commands above are available.
+> M0, M1, M2, and M3 are complete. All commands above are available.
 
 **Dev workflow:** `pnpm dev` runs `vite build --watch` — there is no dev server. Load `dist/` as an unpacked extension in `chrome://extensions`, then reload the extension after each build cycle.
 

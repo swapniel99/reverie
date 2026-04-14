@@ -96,19 +96,84 @@ export function App() {
 
   // ── M3 — Capture pipeline: pending cards ─────────────────────────────────────
   const [pendingCards, setPendingCards] = useState<PendingCard[]>([])
+  const [debugInfo, setDebugInfo] = useState<string>('')
+
+  // Fetch and refresh the pending items list from the database.
+  async function refreshPendingItems() {
+    try {
+      const res = await sendMessage<{ id: number; title: string; item_type: ItemType }[], null>(
+        'db.items.listPending',
+        null
+      )
+      const items = res.payload as { id: number; title: string; item_type: ItemType }[]
+      setDebugInfo(`Fetched ${items.length} pending items`)
+      setPendingCards(
+        items.map((item) => ({
+          itemId: item.id,
+          jobId: 0,
+          title: item.title,
+          item_type: item.item_type,
+        }))
+      )
+    } catch (err) {
+      console.error('[Panel] listPending failed:', err)
+      setDebugInfo(`Error fetching pending: ${(err as Error).message}`)
+    }
+  }
+
+  async function handleTestPhase1() {
+    setDbBusy(true)
+    setDbStatus(null)
+    try {
+      const res = await sendMessage<{ itemId: number; jobId: number }, object>('db.phase1.save', {
+        title: 'Test Phase 1 Save',
+        item_type: 'article',
+        source_url: 'https://example.com',
+        plain_text: 'Test pending item',
+      })
+      const { itemId, jobId } = res.payload as { itemId: number; jobId: number }
+      setDbStatus(`Phase 1 saved: itemId=${itemId}, jobId=${jobId}`)
+      console.log('[Panel] Phase 1 test result:', { itemId, jobId })
+      // Refresh the pending items list to show the newly saved item
+      await refreshPendingItems()
+    } catch (err) {
+      setDbStatus(`Phase 1 error: ${(err as Error).message}`)
+      console.error('[Panel] Phase 1 failed:', err)
+    } finally {
+      setDbBusy(false)
+    }
+  }
 
   useEffect(() => {
-    const port = new StreamPort('job-status')
-    port.onMessage<JobStatusPayload>((msg) => {
+    console.log('[Panel] M3 effect mounted')
+    // On mount: fetch items already pending (saved before the panel opened).
+    refreshPendingItems()
+
+    // Real-time: new saves while the panel is open.
+    const statusPort = new StreamPort('job-status')
+    statusPort.onMessage<JobStatusPayload>((msg) => {
       if (msg.kind !== 'job.status') return
+      console.log('[Panel] job.status received:', msg.payload)
+      setDebugInfo(`New job.status: ${msg.payload.title}`)
       const { itemId, jobId, title, item_type } = msg.payload
       setPendingCards((prev) => {
-        // Deduplicate by itemId in case the port fires twice
         if (prev.some((c) => c.itemId === itemId)) return prev
         return [{ itemId, jobId, title, item_type }, ...prev]
       })
     })
-    return () => port.disconnect()
+
+    // Debug errors from the background service worker
+    const debugPort = new StreamPort('debug')
+    debugPort.onMessage<{ message: string }>((msg) => {
+      if (msg.kind !== 'debug.error') return
+      console.error('[Panel] debug.error:', msg.payload.message)
+      setDebugInfo(`❌ ${msg.payload.message}`)
+    })
+
+    return () => {
+      statusPort.disconnect()
+      debugPort.disconnect()
+    }
   }, [])
 
   return (
@@ -117,6 +182,13 @@ export function App() {
         <h1 class="text-xl font-semibold tracking-tight">Reverie</h1>
         <p class="mt-1 text-sm text-text-secondary">Your saved items will appear here.</p>
       </div>
+
+      {/* Debug info (temporary) */}
+      {debugInfo && (
+        <div class="bg-surface-raised rounded p-2 text-xs text-text-secondary border border-border">
+          {debugInfo}
+        </div>
+      )}
 
       {/* M3 — Pending capture cards */}
       {pendingCards.length > 0 && (
@@ -192,7 +264,23 @@ export function App() {
           </pre>
         )}
       </section>
+
+      {/* M3 test: Phase 1 save */}
+      <section class="space-y-2">
+        <p class="text-xs font-medium text-text-tertiary uppercase tracking-wide">
+          M3 — Test Phase 1
+        </p>
+        <button
+          onClick={handleTestPhase1}
+          disabled={dbBusy}
+          class="rounded bg-accent px-3 py-1.5 text-sm text-accent-fg hover:bg-accent-hover disabled:opacity-50 transition-colors duration-fast ease-smooth"
+        >
+          {dbBusy ? 'Saving…' : 'Test Phase 1 Save'}
+        </button>
+        <p class="text-xs text-text-secondary">
+          If this works, the debug message above should update to show "Fetched 1 pending items"
+        </p>
+      </section>
     </div>
   )
 }
-

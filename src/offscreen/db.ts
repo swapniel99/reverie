@@ -219,6 +219,17 @@ export class Repository {
     return rows[0] ?? null
   }
 
+  async listPendingItems(): Promise<Pick<Item, 'id' | 'title' | 'item_type'>[]> {
+    return this.client.selectObjects<Pick<Item, 'id' | 'title' | 'item_type'>>(
+      `SELECT i.id, i.title, i.item_type
+         FROM items i
+         JOIN jobs j ON j.item_id = i.id
+        WHERE i.status = 'pending_embedding'
+        ORDER BY i.created_at DESC`,
+      []
+    )
+  }
+
   async updateItem(id: number, fields: Partial<Omit<Item, 'id' | 'created_at'>>): Promise<void> {
     const toSet = { ...fields, updated_at: Date.now() }
     const entries = Object.entries(toSet).filter(([, v]) => v !== undefined)
