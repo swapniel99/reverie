@@ -47,6 +47,47 @@ pnpm test:e2e --grep "test name"
 | Full-text search | FlexSearch, persisted to OPFS |
 | Tests | Vitest (unit), Playwright (e2e with real Chrome profile) |
 
+## UI Theming
+
+All visual design decisions live in one place: `src/shared/tokens.css`. This is the only file to edit when experimenting with themes, palettes, or motion timing — components never hardcode colors, durations, or easing.
+
+**How it works:**
+- `src/shared/tokens.css` defines CSS custom properties for both `:root` (light) and `.dark` themes
+- `tailwind.config.js` maps those vars to semantic Tailwind classes via the `<alpha-value>` pattern — enabling opacity modifiers like `bg-accent/50`
+- Dark mode is toggled by adding/removing `class="dark"` on `<html>`
+
+**Semantic color classes** (use these, not raw Tailwind palette classes like `bg-indigo-600`):
+
+| Class | Purpose |
+| :--- | :--- |
+| `bg-bg` | Page background |
+| `bg-surface` | Card / panel background |
+| `bg-surface-raised` | Elevated surfaces (dropdowns, tooltips) |
+| `text-text-primary` | Primary text |
+| `text-text-secondary` | Muted / supporting text |
+| `text-text-tertiary` | Placeholder / disabled text |
+| `border-border` | Default border |
+| `border-border-strong` | Emphasized border |
+| `bg-accent` / `text-accent-fg` | Primary action (buttons, links) |
+| `bg-accent-hover` | Hover state for accent |
+| `bg-accent-subtle` | Low-emphasis accent tint |
+| `text-success` / `text-warning` / `text-error` | Status colors |
+
+**Animation classes** (keyframes defined in `tailwind.config.js`, timings from tokens):
+
+| Class | Use case |
+| :--- | :--- |
+| `animate-card-in` | Grid card entrance (scale + fade) |
+| `animate-fade-in` | Generic fade |
+| `animate-slide-up` | Panels, sheets sliding up |
+| `animate-slide-in-right` | Detail views, drawers |
+| `animate-badge-in` | Status badges appearing on cards |
+| `animate-pulse-soft` | "Indexing…" / loading states |
+
+Transition utilities use the same tokens: `transition-colors duration-fast ease-smooth`.
+
+To experiment with a new theme: change the CSS var values in `src/shared/tokens.css` under `:root` or `.dark` — all components update automatically.
+
 ## Source Structure
 
 M0 stubs exist for all directories; implementation fills in per milestone.
