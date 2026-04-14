@@ -65,7 +65,9 @@ describe('runMigrations', () => {
     runMigrations(db)
 
     const versionUpdate = execCalls.find(
-      (s) => s.includes('schema_version') && s.includes(String(MIGRATIONS[MIGRATIONS.length - 1].version)),
+      (s) =>
+        s.includes('schema_version') &&
+        s.includes(String(MIGRATIONS[MIGRATIONS.length - 1].version))
     )
     expect(versionUpdate).toBeTruthy()
   })

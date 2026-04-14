@@ -69,7 +69,11 @@ describe('StreamPort.onMessage', () => {
     const handler = vi.fn()
     sp.onMessage<{ progress: number }>(handler)
 
-    const msg: Envelope<{ progress: number }> = { id: 'e1', kind: 'job.status', payload: { progress: 50 } }
+    const msg: Envelope<{ progress: number }> = {
+      id: 'e1',
+      kind: 'job.status',
+      payload: { progress: 50 },
+    }
     mockPort._emit(msg)
 
     expect(handler).toHaveBeenCalledOnce()

@@ -31,7 +31,7 @@ chrome.runtime.onMessage.addListener((message: Envelope, _sender, sendResponse) 
   handleMessage(message)
     .then(sendResponse)
     .catch((err: Error) =>
-      sendResponse({ id: message.id, kind: 'error', payload: { message: err.message } }),
+      sendResponse({ id: message.id, kind: 'error', payload: { message: err.message } })
     )
   return true // keep the channel open for async responses
 })

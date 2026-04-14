@@ -42,9 +42,7 @@ export function App() {
   }
 
   const usagePct =
-    storage && storage.quota > 0
-      ? Math.round((storage.usage / storage.quota) * 100)
-      : null
+    storage && storage.quota > 0 ? Math.round((storage.usage / storage.quota) * 100) : null
 
   return (
     <div class="p-6 max-w-2xl mx-auto space-y-8">
@@ -65,9 +63,7 @@ export function App() {
               <span class="text-text-secondary">Used</span>
               <span class="text-text-primary font-medium">
                 {formatBytes(storage.usage)}
-                {usagePct !== null && (
-                  <span class="text-text-tertiary ml-1">({usagePct}%)</span>
-                )}
+                {usagePct !== null && <span class="text-text-tertiary ml-1">({usagePct}%)</span>}
               </span>
             </div>
             <div class="flex justify-between text-sm">
@@ -76,9 +72,7 @@ export function App() {
             </div>
             <div class="flex justify-between text-sm">
               <span class="text-text-secondary">Persistent</span>
-              <span
-                class={`font-medium ${storage.persisted ? 'text-success' : 'text-warning'}`}
-              >
+              <span class={`font-medium ${storage.persisted ? 'text-success' : 'text-warning'}`}>
                 {storage.persisted === null ? '—' : storage.persisted ? 'Yes' : 'No'}
               </span>
             </div>
@@ -99,8 +93,8 @@ export function App() {
         {storage && !storage.persisted && (
           <div class="space-y-2">
             <p class="text-sm text-text-secondary">
-              Grant persistent storage so the browser won't evict Reverie's data under
-              disk pressure.
+              Grant persistent storage so the browser won't evict Reverie's data under disk
+              pressure.
             </p>
             <button
               onClick={handlePersist}

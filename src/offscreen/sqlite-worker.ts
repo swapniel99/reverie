@@ -52,18 +52,18 @@ async function init(): Promise<void> {
             new Error(
               '[SQLite Worker] sqlite3InitModule timed out. ' +
                 'Ensure cross_origin_embedder_policy and cross_origin_opener_policy ' +
-                'are set in manifest.config.ts.',
-            ),
+                'are set in manifest.config.ts.'
+            )
           ),
-        10_000,
-      ),
+        10_000
+      )
     ),
   ])
 
   if (!('opfs' in sqlite3)) {
     throw new Error(
       '[SQLite Worker] OPFS unavailable — crossOriginIsolated is likely false. ' +
-        'Check that the service worker fetch handler is injecting COOP/COEP headers on the offscreen document.',
+        'Check that the service worker fetch handler is injecting COOP/COEP headers on the offscreen document.'
     )
   }
 
@@ -131,5 +131,8 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
 
 init().catch((err: Error) => {
   console.error('[SQLite Worker]', err)
-  postMessage({ type: 'error', message: err.message } satisfies WorkerErrorMessage as OutboundMessage)
+  postMessage({
+    type: 'error',
+    message: err.message,
+  } satisfies WorkerErrorMessage as OutboundMessage)
 })

@@ -83,13 +83,18 @@ export class DatabaseClient {
         (event: ErrorEvent) => {
           reject(new Error(`[DB] Worker load error: ${event.message}`))
         },
-        { once: true },
+        { once: true }
       )
 
       // Fail fast if init hangs — surface a clear error rather than a silent 30s timeout.
       const initTimeout = setTimeout(
-        () => reject(new Error('[DB] SQLite worker init timed out (15 s). crossOriginIsolated may be false — check manifest COOP/COEP fields.')),
-        15_000,
+        () =>
+          reject(
+            new Error(
+              '[DB] SQLite worker init timed out (15 s). crossOriginIsolated may be false — check manifest COOP/COEP fields.'
+            )
+          ),
+        15_000
       )
 
       const onReady = (event: MessageEvent<{ type?: string; message?: string }>) => {
@@ -205,7 +210,7 @@ export class Repository {
         item.thumbnail_blob_id ?? null,
         now,
         now,
-      ],
+      ]
     )
   }
 
@@ -232,7 +237,7 @@ export class Repository {
     await this.client.exec('INSERT OR IGNORE INTO tags (name) VALUES (?)', [name])
     const rows = await this.client.selectObjects<{ id: number }>(
       'SELECT id FROM tags WHERE name = ? COLLATE NOCASE',
-      [name],
+      [name]
     )
     return rows[0].id
   }
@@ -243,7 +248,7 @@ export class Repository {
     const now = Date.now()
     return this.client.run(
       `INSERT INTO jobs (item_id, kind, next_run_at, created_at) VALUES (?, ?, ?, ?)`,
-      [itemId, kind, now, now],
+      [itemId, kind, now, now]
     )
   }
 
@@ -255,7 +260,7 @@ export class Repository {
         WHERE next_run_at <= ? AND attempts < 5
         ORDER BY next_run_at
         LIMIT ?`,
-      [now, limit],
+      [now, limit]
     )
   }
 
@@ -268,7 +273,7 @@ export class Repository {
     // (SQLite has no pow() function).
     const rows = await this.client.selectObjects<{ attempts: number }>(
       'SELECT attempts FROM jobs WHERE id = ?',
-      [id],
+      [id]
     )
     if (rows.length === 0) return
 
@@ -278,7 +283,7 @@ export class Repository {
 
     await this.client.exec(
       `UPDATE jobs SET attempts = ?, last_error = ?, next_run_at = ? WHERE id = ?`,
-      [attempts, error, nextRunAt, id],
+      [attempts, error, nextRunAt, id]
     )
   }
 }

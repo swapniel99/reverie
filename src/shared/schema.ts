@@ -91,12 +91,10 @@ export function runMigrations(db: DbDriver): void {
   // Bootstrap: schema_meta must exist before we can read the current version.
   // Migration v1 also creates this table, but the IF NOT EXISTS here makes the
   // bootstrap step safe even if v1 has already run.
-  db.exec(
-    `CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
-  )
+  db.exec(`CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
 
   const rows = db.selectObjects<{ value: string }>(
-    `SELECT value FROM schema_meta WHERE key = 'schema_version'`,
+    `SELECT value FROM schema_meta WHERE key = 'schema_version'`
   )
   const current = rows.length > 0 ? parseInt(rows[0].value, 10) : 0
 
@@ -107,14 +105,12 @@ export function runMigrations(db: DbDriver): void {
     try {
       db.exec(migration.sql)
       db.exec(
-        `INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', '${migration.version}')`,
+        `INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', '${migration.version}')`
       )
       db.exec('COMMIT')
     } catch (err) {
       db.exec('ROLLBACK')
-      throw new Error(
-        `[Reverie] Migration v${migration.version} failed: ${(err as Error).message}`,
-      )
+      throw new Error(`[Reverie] Migration v${migration.version} failed: ${(err as Error).message}`)
     }
   }
 }

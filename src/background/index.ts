@@ -15,24 +15,21 @@ interface ServiceWorkerFetchEvent extends Event {
   respondWith(r: Promise<Response>): void
 }
 
-self.addEventListener(
-  'fetch',
-  ((event: ServiceWorkerFetchEvent) => {
-    if (!event.request.url.includes('/offscreen/')) return
-    event.respondWith(
-      fetch(event.request).then((response) => {
-        const headers = new Headers(response.headers)
-        headers.set('Cross-Origin-Opener-Policy', 'same-origin')
-        headers.set('Cross-Origin-Embedder-Policy', 'require-corp')
-        return new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        })
-      }),
-    )
-  }) as EventListener,
-)
+self.addEventListener('fetch', ((event: ServiceWorkerFetchEvent) => {
+  if (!event.request.url.includes('/offscreen/')) return
+  event.respondWith(
+    fetch(event.request).then((response) => {
+      const headers = new Headers(response.headers)
+      headers.set('Cross-Origin-Opener-Policy', 'same-origin')
+      headers.set('Cross-Origin-Embedder-Policy', 'require-corp')
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      })
+    })
+  )
+}) as EventListener)
 
 // ─── Offscreen document ───────────────────────────────────────────────────────
 
