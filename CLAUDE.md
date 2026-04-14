@@ -30,7 +30,7 @@ pnpm test src/path/to/file.test.ts
 pnpm test:e2e --grep "test name"
 ```
 
-> M0 is complete. All commands above are available.
+> M0 and M1 are complete. All commands above are available.
 
 **Dev workflow:** `pnpm dev` runs `vite build --watch` — there is no dev server. Load `dist/` as an unpacked extension in `chrome://extensions`, then reload the extension after each build cycle.
 
@@ -101,6 +101,8 @@ src/
   options/           # Options page — onboarding, model download, backup/restore, storage controls
   shared/
     envelope.ts      # Typed Envelope<T> — all inter-component messaging
+    messaging.ts     # sendMessage<TResponse, TPayload>() — typed sendMessage wrapper with timeout + AbortSignal
+    port.ts          # StreamPort class — consumer-side chrome.runtime.Port wrapper for streaming events
     constants.ts     # Model ID, embedding dimension, quantization — read from schema_meta, never hardcoded
     schema.ts        # SQLite schema and migration runner
 manifest.config.ts   # MV3 manifest (TypeScript, processed by @crxjs/vite-plugin — not a static manifest.json)
@@ -131,13 +133,16 @@ All inter-component communication uses a typed envelope:
 
 ```ts
 type Envelope<T = unknown> = {
-  id: string;   // request correlation id
-  kind: string; // e.g. 'save.article', 'search.query', 'job.status'
+  id: string;            // request correlation id
+  kind: string;          // e.g. 'save.article', 'search.query', 'job.status'
   payload: T;
+  target?: 'background' | 'offscreen'; // omit for SW; SW sets 'offscreen' when forwarding
 };
 ```
 
-Streaming events (job progress, model download) use `chrome.runtime.Port`. Requests have a 30s timeout.
+Use `sendMessage<TResponse, TPayload>(kind, payload, options?)` from `shared/messaging.ts` — never call `chrome.runtime.sendMessage` directly. The service worker routes to the offscreen document based on `OFFSCREEN_KINDS` (currently `'ping'` and `'backend.detect'`); add new offscreen-bound kinds to that set.
+
+Streaming events (job progress, model download) use `chrome.runtime.Port` via the `StreamPort` class in `shared/port.ts`. Connect from a page (panel, options) with `new StreamPort(name)` — the service worker's `chrome.runtime.onConnect` handler manages the other end. Requests have a 30s timeout.
 
 ## Storage Tiers
 

@@ -15,6 +15,14 @@ export default defineManifest({
   version: packageJson.version,
   description: 'Frictionless capture and semantic retrieval of web content, entirely on-device.',
 
+  // Cross-origin isolation for all extension pages (offscreen document, panel, options).
+  // Required for crossOriginIsolated = true, which enables SharedArrayBuffer and
+  // OPFS sync access handles needed by SQLite Wasm (OpfsDb).
+  // chrome.offscreen.createDocument() bypasses the service worker fetch event, so
+  // headers cannot be injected there — the manifest key is the only reliable mechanism.
+  cross_origin_embedder_policy: { value: 'require-corp' },
+  cross_origin_opener_policy: { value: 'same-origin' },
+
   // Required to make chrome.action available in the service worker.
   // Without this key, chrome.action is undefined and onClicked.addListener throws at install time.
   action: {

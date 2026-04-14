@@ -2,6 +2,38 @@
 
 import type { Envelope } from '../shared/envelope'
 
+// ─── Cross-origin isolation headers ──────────────────────────────────────────
+//
+// The offscreen document needs COOP + COEP headers for crossOriginIsolated = true,
+// which is required by SQLite Wasm's OPFS sync-access-handle VFS (OpfsDb) and
+// SharedArrayBuffer. We inject these headers by intercepting the fetch for the
+// offscreen HTML before the renderer sees the response.
+
+// FetchEvent is a service-worker-specific type not in lib.dom.d.ts.
+interface ServiceWorkerFetchEvent extends Event {
+  readonly request: Request
+  respondWith(r: Promise<Response>): void
+}
+
+self.addEventListener(
+  'fetch',
+  ((event: ServiceWorkerFetchEvent) => {
+    if (!event.request.url.includes('/offscreen/')) return
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        const headers = new Headers(response.headers)
+        headers.set('Cross-Origin-Opener-Policy', 'same-origin')
+        headers.set('Cross-Origin-Embedder-Policy', 'require-corp')
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        })
+      }),
+    )
+  }) as EventListener,
+)
+
 // ─── Offscreen document ───────────────────────────────────────────────────────
 
 const OFFSCREEN_URL = 'src/offscreen/index.html'
@@ -69,7 +101,19 @@ chrome.action.onClicked.addListener((tab) => {
 
 // Kinds that the offscreen document handles. The SW forwards these after
 // ensuring the offscreen document exists.
-const OFFSCREEN_KINDS = new Set(['ping', 'backend.detect'])
+const OFFSCREEN_KINDS = new Set([
+  'ping',
+  'backend.detect',
+  // M2 — storage layer
+  'db.items.insert',
+  'db.items.get',
+  'db.items.update',
+  'db.tags.upsert',
+  'db.jobs.enqueue',
+  'db.jobs.nextDue',
+  'db.jobs.complete',
+  'db.jobs.fail',
+])
 
 chrome.runtime.onMessage.addListener((message: Envelope, sender, sendResponse) => {
   // Messages tagged 'offscreen' are forwarded copies — ignore them in the SW.

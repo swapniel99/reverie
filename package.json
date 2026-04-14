@@ -17,6 +17,7 @@
     "test:bench": "vitest bench"
   },
   "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.51.2-build8",
     "preact": "^10.24.3"
   },
   "pnpm": {
