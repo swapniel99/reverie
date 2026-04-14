@@ -1,6 +1,35 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { sendMessage } from '../shared/messaging'
-import type { Item } from '../offscreen/db'
+import { StreamPort } from '../shared/port'
+import type { Item, ItemType } from '../offscreen/db'
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+type PendingCard = {
+  itemId: number
+  jobId: number
+  title: string
+  item_type: ItemType
+}
+
+type JobStatusPayload = {
+  itemId: number
+  jobId: number
+  title: string
+  item_type: ItemType
+  status: 'pending_embedding'
+}
+
+// ─── Item type badge colours ──────────────────────────────────────────────────
+
+const TYPE_LABEL: Record<ItemType, string> = {
+  article: 'Article',
+  image: 'Image',
+  video: 'Video',
+  product: 'Product',
+  recipe: 'Recipe',
+  highlight: 'Highlight',
+}
 
 export function App() {
   // ── Ping test (M1) ──────────────────────────────────────────────────────────
@@ -65,12 +94,54 @@ export function App() {
     }
   }
 
+  // ── M3 — Capture pipeline: pending cards ─────────────────────────────────────
+  const [pendingCards, setPendingCards] = useState<PendingCard[]>([])
+
+  useEffect(() => {
+    const port = new StreamPort('job-status')
+    port.onMessage<JobStatusPayload>((msg) => {
+      if (msg.kind !== 'job.status') return
+      const { itemId, jobId, title, item_type } = msg.payload
+      setPendingCards((prev) => {
+        // Deduplicate by itemId in case the port fires twice
+        if (prev.some((c) => c.itemId === itemId)) return prev
+        return [{ itemId, jobId, title, item_type }, ...prev]
+      })
+    })
+    return () => port.disconnect()
+  }, [])
+
   return (
     <div class="p-4 space-y-6">
       <div>
         <h1 class="text-xl font-semibold tracking-tight">Reverie</h1>
         <p class="mt-1 text-sm text-text-secondary">Your saved items will appear here.</p>
       </div>
+
+      {/* M3 — Pending capture cards */}
+      {pendingCards.length > 0 && (
+        <section class="space-y-2">
+          <p class="text-xs font-medium text-text-tertiary uppercase tracking-wide">
+            M3 — Captured items
+          </p>
+          <ul class="space-y-2">
+            {pendingCards.map((card) => (
+              <li
+                key={card.itemId}
+                class="flex items-start gap-3 rounded-lg border border-border bg-surface p-3 animate-fade-in"
+              >
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-medium text-text-primary">{card.title}</p>
+                  <p class="mt-0.5 text-xs text-text-tertiary">{TYPE_LABEL[card.item_type]}</p>
+                </div>
+                <span class="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">
+                  Indexing…
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* M1 ping test */}
       <section class="space-y-2">
@@ -124,3 +195,4 @@ export function App() {
     </div>
   )
 }
+

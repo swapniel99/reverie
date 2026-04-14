@@ -380,15 +380,68 @@ export function extractRecipe(): RecipeResult {
   }
 }
 
-export function extractImage(imageUrl: string): ImageResult {
-  // Find the <img> element matching the URL to get alt text and dimensions
-  const img = document.querySelector<HTMLImageElement>(
-    `img[src="${imageUrl}"], img[data-src="${imageUrl}"]`
-  )
+/**
+ * Given a raw image URL (from the context-menu info.srcUrl) and the matching
+ * <img> element, return the highest-resolution URL available.
+ *
+ * Resolution order:
+ *   1. Largest `srcset` descriptor (by width `w` or density `x`).
+ *   2. `data-src` attribute (lazy-load pattern where img.src is a placeholder).
+ *   3. Original rawUrl from the context menu.
+ */
+function resolveBestImageUrl(rawUrl: string, img: HTMLImageElement | null): string {
+  if (img?.srcset) {
+    // Parse "url 800w, url 1600w, ..." or "url 1x, url 2x, ..."
+    const candidates = img.srcset
+      .split(',')
+      .map((part) => {
+        const [url, descriptor = '1x'] = part.trim().split(/\s+/)
+        const isWidth = descriptor.endsWith('w')
+        const value = parseFloat(descriptor)
+        return { url: url.trim(), value: isNaN(value) ? 1 : value, isWidth }
+      })
+      .filter((c) => c.url)
 
+    if (candidates.length > 0) {
+      // Prefer the largest descriptor value (widest or highest density)
+      const best = candidates.reduce((a, b) => (b.value > a.value ? b : a))
+      // Resolve to absolute URL
+      try {
+        return new URL(best.url, location.href).href
+      } catch {
+        // Malformed URL — fall through
+      }
+    }
+  }
+
+  // Lazy-load: data-src holds the real URL; img.src is a tiny placeholder
+  if (img?.dataset.src) {
+    try {
+      return new URL(img.dataset.src, location.href).href
+    } catch {
+      // Fall through
+    }
+  }
+
+  return rawUrl
+}
+
+export function extractImage(imageUrl: string): ImageResult {
+  // Find the <img> element matching the URL to get alt text, srcset, and dimensions.
+  // Also try elements whose data-src matches, for lazy-loaded images.
+  const img =
+    document.querySelector<HTMLImageElement>(`img[src="${imageUrl}"]`) ??
+    document.querySelector<HTMLImageElement>(`img[data-src="${imageUrl}"]`) ??
+    // srcset candidate: the context-menu URL may match one entry in srcset
+    Array.from(document.querySelectorAll<HTMLImageElement>('img[srcset]')).find((el) =>
+      el.srcset.includes(imageUrl)
+    ) ??
+    null
+
+  const resolvedUrl = resolveBestImageUrl(imageUrl, img)
   const altText = img?.alt?.trim() || undefined
-  const mimeType = imageUrl.match(/\.(jpe?g|png|gif|webp|svg|avif)(\?|$)/i)?.[1]
-    ? `image/${imageUrl.match(/\.(jpe?g|png|gif|webp|svg|avif)(\?|$)/i)![1].replace('jpg', 'jpeg')}`
+  const mimeType = resolvedUrl.match(/\.(jpe?g|png|gif|webp|svg|avif)(\?|$)/i)?.[1]
+    ? `image/${resolvedUrl.match(/\.(jpe?g|png|gif|webp|svg|avif)(\?|$)/i)![1].replace('jpg', 'jpeg')}`
     : undefined
 
   const metadata: ImageMetadata = {
@@ -401,7 +454,7 @@ export function extractImage(imageUrl: string): ImageResult {
   }
 
   // Title derivation: alt → filename → page title → timestamp
-  const filename = imageUrl
+  const filename = resolvedUrl
     .split('/')
     .pop()
     ?.split('?')[0]
@@ -416,7 +469,7 @@ export function extractImage(imageUrl: string): ImageResult {
     item_type: 'image',
     title,
     source_url: location.href,
-    image_url: imageUrl,
+    image_url: resolvedUrl,
     metadata,
   }
 }

@@ -165,13 +165,35 @@ async function requestExtraction(
   })
 }
 
-/** Persist an item + embed job atomically (Phase 1). Returns itemId. */
-async function persistPhase1(item: InsertItem): Promise<number> {
+/** Shape pushed over the 'job-status' port after every Phase 1 save. */
+type JobStatusPayload = {
+  itemId: number
+  jobId: number
+  title: string
+  item_type: string
+  status: 'pending_embedding'
+}
+
+/**
+ * Persist an item + embed job atomically (Phase 1).
+ * Returns both ids so callers can broadcast a job.status event.
+ */
+async function persistPhase1(item: InsertItem): Promise<{ itemId: number; jobId: number }> {
   const response = await sendMessage<{ itemId: number; jobId: number }, InsertItem>(
     'db.phase1.save',
     item
   )
-  return response.payload.itemId
+  return response.payload
+}
+
+/** Notify the side panel (if open) that a new item is pending embedding. */
+function notifyJobStatus(payload: JobStatusPayload): void {
+  const envelope = {
+    id: crypto.randomUUID(),
+    kind: 'job.status',
+    payload,
+  }
+  broadcastPort('job-status', envelope)
 }
 
 async function handleSavePage(tabId: number): Promise<void> {
@@ -179,7 +201,8 @@ async function handleSavePage(tabId: number): Promise<void> {
   try {
     const extraction = await requestExtraction(tabId, { kind: 'extract.page' })
     const item = extractionToInsertItem(extraction)
-    await persistPhase1(item)
+    const { itemId, jobId } = await persistPhase1(item)
+    notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
   } finally {
     clearBadge(tabId)
   }
@@ -193,7 +216,8 @@ async function handleSaveImage(tabId: number, imageUrl: string): Promise<void> {
       imageUrl,
     })
     const item = extractionToInsertItem(extraction)
-    await persistPhase1(item)
+    const { itemId, jobId } = await persistPhase1(item)
+    notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
   } finally {
     clearBadge(tabId)
   }
@@ -205,7 +229,8 @@ async function handleSaveHighlight(tabId: number): Promise<void> {
     const extraction = await requestExtraction(tabId, { kind: 'extract.highlight' })
     if (!extraction) throw new Error('[Reverie] No text selected')
     const item = extractionToInsertItem(extraction)
-    await persistPhase1(item)
+    const { itemId, jobId } = await persistPhase1(item)
+    notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
   } finally {
     clearBadge(tabId)
   }
@@ -230,7 +255,8 @@ async function handleCaptureScreenshot(tab: chrome.tabs.Tab): Promise<void> {
       // Store the data URL as the image reference in metadata; thumbnail generated in M5
       metadata_json: JSON.stringify({ ...metadata, screenshot_data_url: dataUrl }),
     }
-    await persistPhase1(item)
+    const { itemId, jobId } = await persistPhase1(item)
+    notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
   } finally {
     clearBadge(tab.id)
   }
