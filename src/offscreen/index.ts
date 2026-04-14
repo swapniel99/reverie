@@ -41,7 +41,7 @@ chrome.runtime.onMessage.addListener((message: Envelope, _sender, sendResponse) 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'offscreen-persist') return
 
-  port.onMessage.addListener(async (message: any) => {
+  port.onMessage.addListener(async (message: Envelope) => {
     try {
       await dbReady
       const response = await handleMessage(message as Envelope)

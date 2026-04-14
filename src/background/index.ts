@@ -195,16 +195,18 @@ async function persistPhase1(item: InsertItem): Promise<{ itemId: number; jobId:
       reject(new Error('[Reverie] persistPhase1 port timeout'))
     }, 30_000)
 
-    port.onMessage.addListener((response: any) => {
-      clearTimeout(timer)
-      port.disconnect()
+    port.onMessage.addListener(
+      (response: { ok: boolean; result: { itemId: number; jobId: number }; error: string }) => {
+        clearTimeout(timer)
+        port.disconnect()
 
-      if (response.ok) {
-        resolve(response.result)
-      } else {
-        reject(new Error(response.error))
+        if (response.ok) {
+          resolve(response.result)
+        } else {
+          reject(new Error(response.error))
+        }
       }
-    })
+    )
 
     port.onDisconnect.addListener(() => {
       clearTimeout(timer)
@@ -234,7 +236,13 @@ async function handleSavePage(tabId: number): Promise<void> {
     const extraction = await requestExtraction(tabId, { kind: 'extract.page' })
     const item = extractionToInsertItem(extraction)
     const { itemId, jobId } = await persistPhase1(item)
-    notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
+    notifyJobStatus({
+      itemId,
+      jobId,
+      title: item.title,
+      item_type: item.item_type,
+      status: 'pending_embedding',
+    })
   } catch (err: unknown) {
     console.error('[Reverie] Save page failed:', err)
     broadcastPort('debug', {
@@ -257,7 +265,13 @@ async function handleSaveImage(tabId: number, imageUrl: string): Promise<void> {
     })
     const item = extractionToInsertItem(extraction)
     const { itemId, jobId } = await persistPhase1(item)
-    notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
+    notifyJobStatus({
+      itemId,
+      jobId,
+      title: item.title,
+      item_type: item.item_type,
+      status: 'pending_embedding',
+    })
   } finally {
     clearBadge(tabId)
   }
@@ -271,7 +285,13 @@ async function handleSaveHighlight(tabId: number): Promise<void> {
     if (!extraction) throw new Error('[Reverie] No text selected')
     const item = extractionToInsertItem(extraction)
     const { itemId, jobId } = await persistPhase1(item)
-    notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
+    notifyJobStatus({
+      itemId,
+      jobId,
+      title: item.title,
+      item_type: item.item_type,
+      status: 'pending_embedding',
+    })
   } finally {
     clearBadge(tabId)
   }
@@ -298,7 +318,13 @@ async function handleCaptureScreenshot(tab: chrome.tabs.Tab): Promise<void> {
       metadata_json: JSON.stringify({ ...metadata, screenshot_data_url: dataUrl }),
     }
     const { itemId, jobId } = await persistPhase1(item)
-    notifyJobStatus({ itemId, jobId, title: item.title, item_type: item.item_type, status: 'pending_embedding' })
+    notifyJobStatus({
+      itemId,
+      jobId,
+      title: item.title,
+      item_type: item.item_type,
+      status: 'pending_embedding',
+    })
   } finally {
     clearBadge(tab.id)
   }

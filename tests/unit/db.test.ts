@@ -353,9 +353,7 @@ describe('Repository.saveItemPhase1', () => {
     const repo = new Repository(client)
 
     // Simulate transaction failure
-    ;(client.transaction as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-      new Error('DB locked')
-    )
+    ;(client.transaction as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('DB locked'))
 
     await expect(
       repo.saveItemPhase1({
