@@ -144,9 +144,12 @@ The durable two-phase pipeline is the load-bearing correctness guarantee: **no u
 ```
 
 **Phase 1 (synchronous, user-visible)**
-1. Content script → service worker → offscreen document (for Readability + DOMPurify if needed).
-2. A single SQLite transaction writes the `items` row with `status = pending_embedding` and inserts a corresponding `jobs` row with `next_run_at = now`.
-3. The service worker acknowledges the save. The card appears in the grid with an "Indexing…" badge.
+1. Content script extracts content via `chrome.tabs.sendMessage` (fast, < 3s).
+2. Service worker opens a persistent `chrome.runtime.Port` to the offscreen document and sends the Phase 1 save payload. This port-based approach is **critical for durability**: the service worker may be suspended during extraction, and a one-shot message would fail when the port closes. A persistent port survives suspension, ensuring the write completes.
+3. The offscreen document executes a single SQLite transaction in a `client.transaction()` block: insert `items` row with `status = 'pending_embedding'` and a `jobs` row with `kind = 'embed'` and `next_run_at = now`. Both writes must succeed or both are rolled back (Architecture Constraint #2).
+4. The offscreen document sends the response through the port with both `itemId` and `jobId`.
+5. The service worker broadcasts a `job.status` event to the side panel via the `job-status` port. The side panel renders a card with the item's title, type, and "Indexing…" badge.
+6. The user sees the card immediately; save is durable in SQLite.
 
 **Phase 2 (asynchronous, recoverable)**
 1. The offscreen document pulls the next due job, loads the CLIP model (warm cache after first run), and computes the embedding.
@@ -257,7 +260,7 @@ Dominant colors (top 3) and zero-shot CLIP classifications for a small fixed lab
 
 ## 7. Messaging Protocol
 
-All inter-component communication uses `chrome.runtime.sendMessage` with a typed envelope:
+All inter-component communication uses typed envelopes:
 
 ```ts
 type Envelope<T = unknown> = {
@@ -267,7 +270,13 @@ type Envelope<T = unknown> = {
 };
 ```
 
-A small wrapper on each side provides promise-based request/response with timeout and cancellation. Streaming events (job progress, model download progress) use `chrome.runtime.Port` instead of one-shot messages.
+**One-shot messages** (`chrome.runtime.sendMessage`):
+- Query-like operations: `ping`, `db.items.get`, `db.items.listPending`, `backend.detect`.
+- Low-latency, fire-and-forget or request/response with timeout and optional cancellation.
+
+**Persistent ports** (`chrome.runtime.Port`):
+- **Phase 1 persistence** — The service worker opens a port to the offscreen document and sends the Phase 1 save (`db.phase1.save`) through it. This survives service worker suspension, which can occur during long content extraction operations. The port remains open until the offscreen document responds, ensuring the write completes even if the service worker is evicted mid-operation.
+- **Streaming events** — Job status updates and model download progress stream to the side panel via ports (`job-status`, `debug` ports), allowing the UI to update in real-time without polling.
 
 ## 8. Security and Privacy
 

@@ -271,3 +271,95 @@ describe('Repository.nextDueJobs', () => {
     expect(bind[1]).toBe(5)
   })
 })
+
+// ─── Repository.listPendingItems ──────────────────────────────────────────────
+
+describe('Repository.listPendingItems', () => {
+  it('queries items with status pending_embedding that have jobs', async () => {
+    const client = makeClient()
+    const repo = new Repository(client)
+    await repo.listPendingItems()
+
+    const sql = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    expect(sql).toContain('pending_embedding')
+    expect(sql).toContain('JOIN jobs')
+  })
+
+  it('returns items with id, title, and item_type', async () => {
+    const client = makeClient()
+    const repo = new Repository(client)
+    const mockItems = [
+      { id: 1, title: 'Article One', item_type: 'article' },
+      { id: 2, title: 'Image Two', item_type: 'image' },
+    ]
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValue(mockItems)
+
+    const result = await repo.listPendingItems()
+    expect(result).toEqual(mockItems)
+  })
+
+  it('returns empty array when no pending items', async () => {
+    const client = makeClient()
+    const repo = new Repository(client)
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValue([])
+
+    const result = await repo.listPendingItems()
+    expect(result).toEqual([])
+  })
+})
+
+// ─── Repository.saveItemPhase1 ────────────────────────────────────────────────
+
+describe('Repository.saveItemPhase1', () => {
+  it('uses a transaction to atomically insert item and enqueue job', async () => {
+    const client = makeClient()
+    const repo = new Repository(client)
+
+    ;(client.transaction as ReturnType<typeof vi.fn>).mockImplementation(
+      async (fn: () => Promise<unknown>) => fn()
+    )
+    ;(client.run as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(5) // insertItem returns 5
+      .mockResolvedValueOnce(10) // enqueueJob returns 10
+
+    const result = await repo.saveItemPhase1({
+      title: 'Test Article',
+      item_type: 'article',
+      plain_text: 'content',
+    })
+
+    expect(client.transaction).toHaveBeenCalledOnce()
+    expect(result).toEqual({ itemId: 5, jobId: 10 })
+  })
+
+  it('returns both itemId and jobId from the transaction', async () => {
+    const client = makeClient()
+    const repo = new Repository(client)
+    ;(client.run as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(42) // itemId
+      .mockResolvedValueOnce(99) // jobId
+
+    const result = await repo.saveItemPhase1({
+      title: 'Test',
+      item_type: 'article',
+    })
+
+    expect(result.itemId).toBe(42)
+    expect(result.jobId).toBe(99)
+  })
+
+  it('rolls back both writes if either fails', async () => {
+    const client = makeClient()
+    const repo = new Repository(client)
+
+    // Simulate transaction failure
+    ;(client.transaction as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('DB locked'))
+
+    await expect(
+      repo.saveItemPhase1({
+        title: 'Test',
+        item_type: 'article',
+      })
+    ).rejects.toThrow('DB locked')
+  })
+})

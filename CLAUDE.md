@@ -24,13 +24,13 @@ pnpm test:e2e     # e2e tests (Playwright, requires real Chrome profile)
 pnpm test:bench   # performance benchmarks (Vitest bench, CI-gated)
 
 # Run a single unit test file
-pnpm test src/path/to/file.test.ts
+pnpm test tests/unit/port.test.ts
 
 # Run a single Playwright test
 pnpm test:e2e --grep "test name"
 ```
 
-> M0, M1, and M2 are complete. All commands above are available.
+> M0, M1, M2, and M3 are complete. All commands above are available.
 
 **Dev workflow:** `pnpm dev` runs `vite build --watch` — there is no dev server. Load `dist/` as an unpacked extension in `chrome://extensions`, then reload the extension after each build cycle.
 
@@ -96,6 +96,10 @@ M0 stubs exist for all directories; implementation fills in per milestone.
 src/
   background/        # Service worker — event routing, job queue orchestration, MV3 wake-up recovery
   offscreen/         # Offscreen document — SQLite Wasm, HNSW, FlexSearch, Transformers.js (CLIP)
+    index.ts         # Message router; handles all db.* and backend.detect kinds
+    db.ts            # DatabaseClient (Worker bridge) + Repository (typed data access)
+    sqlite-worker.ts # Dedicated Web Worker — runs SQLite Wasm via OPFS sync access handles
+    thumbnail-store.ts  # IndexedDB helper for image/video thumbnail blobs
   content/           # Content scripts — DOM scraping, Readability extraction, context menu hooks
   panel/             # Side panel UI (Preact) — search, grid, detail view, Focus Mode, Top of Mind
   options/           # Options page — onboarding, model download, backup/restore, storage controls
@@ -105,6 +109,9 @@ src/
     port.ts          # StreamPort class — consumer-side chrome.runtime.Port wrapper for streaming events
     constants.ts     # Model ID, embedding dimension, quantization — read from schema_meta, never hardcoded
     schema.ts        # SQLite schema and migration runner
+tests/
+  unit/              # Vitest unit tests (mocked chrome APIs; no real browser)
+  e2e/               # Playwright tests (require a real Chrome profile)
 manifest.config.ts   # MV3 manifest (TypeScript, processed by @crxjs/vite-plugin — not a static manifest.json)
 vite.config.ts       # offscreen/index.html added as explicit Rollup input (crxjs doesn't auto-detect it)
 ```
@@ -140,9 +147,12 @@ type Envelope<T = unknown> = {
 };
 ```
 
-Use `sendMessage<TResponse, TPayload>(kind, payload, options?)` from `shared/messaging.ts` — never call `chrome.runtime.sendMessage` directly. The service worker routes to the offscreen document based on `OFFSCREEN_KINDS` (currently `'ping'` and `'backend.detect'`); add new offscreen-bound kinds to that set.
+Use `sendMessage<TResponse, TPayload>(kind, payload, options?)` from `shared/messaging.ts` — never call `chrome.runtime.sendMessage` directly. The service worker routes to the offscreen document based on `OFFSCREEN_KINDS` in `background/index.ts`; **add new offscreen-bound kinds to that set** or the service worker will throw `Unknown message kind`.
 
-Streaming events (job progress, model download) use `chrome.runtime.Port` via the `StreamPort` class in `shared/port.ts`. Connect from a page (panel, options) with `new StreamPort(name)` — the service worker's `chrome.runtime.onConnect` handler manages the other end. Requests have a 30s timeout.
+**Persistent ports** are used for critical operations that must survive service worker suspension:
+- **Phase 1 persistence** — `src/background/index.ts` calls `persistPhase1()` which opens a named port (`'offscreen-persist'`) to the offscreen document. The offscreen document's `onConnect` listener (in `src/offscreen/index.ts`) receives the `db.phase1.save` message through the port and executes an atomic transaction. This is critical because content extraction can take 2–3 seconds, causing the service worker to suspend; a one-shot message would fail when the port closes.
+
+**Streaming events** (job progress, model download) use `chrome.runtime.Port` via the `StreamPort` class in `shared/port.ts`. Connect from a page (panel, options) with `new StreamPort(name)` — the service worker's `chrome.runtime.onConnect` handler manages the other end.
 
 ## Storage Tiers
 
@@ -185,6 +195,16 @@ CREATE TABLE jobs (
 -- schema_meta stores current_model_version and embedding_dim
 CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ```
+
+### SQLite Worker Layer
+
+The SQLite database is accessed exclusively through a two-layer stack:
+
+1. **`offscreen/sqlite-worker.ts`** — a dedicated Web Worker that owns the `OpfsDb` handle. Exposes three operations over `postMessage`: `exec` (no return), `selectObjects` (returns rows), `run` (INSERT/UPDATE, returns last row id). Sends `{type:'ready'}` when init completes and `{type:'error'}` on failure.
+2. **`offscreen/db.ts` → `DatabaseClient`** — promise-based bridge to the worker, correlating requests by UUID. Exposes `exec`, `selectObjects`, `run`, and `transaction()` (wraps `BEGIN/COMMIT/ROLLBACK`).
+3. **`offscreen/db.ts` → `Repository`** — typed operations over `items`, `tags`, and `jobs`. All multi-row writes go through `client.transaction()`.
+
+Never bypass this stack. The worker must be the only opener of the OPFS database file.
 
 ## Indexing Pipeline (Two-Phase)
 
@@ -239,6 +259,17 @@ Reverie uses **`jinaai/jina-clip-v1`** via Transformers.js, producing 512-dim em
 ## Library Docs
 
 **Always use Context7 before writing code that touches:** Transformers.js, `hnswlib-wasm`, `@sqlite.org/sqlite-wasm`, `@crxjs/vite-plugin`, FlexSearch, `@mozilla/readability`, or DOMPurify. APIs in this stack move fast and training data may be stale.
+
+## Testing Strategy
+
+**Unit tests** (Vitest) cover isolated units: extraction helpers, database operations, type conversions, and messaging protocol.
+
+**E2E tests** (Playwright) exercise real Chrome extension lifecycle and user workflows. Critical for detecting **timing-sensitive bugs** that unit tests miss:
+- Service worker suspension during async operations (e.g., long extractions)
+- Port lifecycle and closure timing
+- Message delivery guarantees across component boundaries
+
+**M3 Testing Note:** When Phase 1 saves were failing with "message port closed before a response was received," unit tests all passed. The root cause was service worker suspension during extraction operations. **The issue only surfaced in e2e tests** because they exercise real async timing and actual Chrome message passing. Unit tests mock these APIs and don't simulate suspension. Always add e2e tests for features that involve service worker coordination or long-running async operations.
 
 ## Development Order
 

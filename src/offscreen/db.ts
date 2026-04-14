@@ -219,6 +219,17 @@ export class Repository {
     return rows[0] ?? null
   }
 
+  async listPendingItems(): Promise<Pick<Item, 'id' | 'title' | 'item_type'>[]> {
+    return this.client.selectObjects<Pick<Item, 'id' | 'title' | 'item_type'>>(
+      `SELECT i.id, i.title, i.item_type
+         FROM items i
+         JOIN jobs j ON j.item_id = i.id
+        WHERE i.status = 'pending_embedding'
+        ORDER BY i.created_at DESC`,
+      []
+    )
+  }
+
   async updateItem(id: number, fields: Partial<Omit<Item, 'id' | 'created_at'>>): Promise<void> {
     const toSet = { ...fields, updated_at: Date.now() }
     const entries = Object.entries(toSet).filter(([, v]) => v !== undefined)
@@ -262,6 +273,19 @@ export class Repository {
         LIMIT ?`,
       [now, limit]
     )
+  }
+
+  /**
+   * Atomic Phase 1 write: insert an item + enqueue its embed job in one transaction.
+   * Satisfies Architecture Constraint #2 — no partial state if the offscreen document
+   * dies between the two writes.
+   */
+  async saveItemPhase1(item: InsertItem): Promise<{ itemId: number; jobId: number }> {
+    return this.client.transaction(async () => {
+      const itemId = await this.insertItem(item)
+      const jobId = await this.enqueueJob(itemId, 'embed')
+      return { itemId, jobId }
+    })
   }
 
   async completeJob(id: number): Promise<void> {

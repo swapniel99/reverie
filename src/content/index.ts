@@ -1,4 +1,562 @@
-// Content script: DOM scraping, Readability extraction, selection capture, context menu hooks.
-// Injected on demand (not persistent) via chrome.scripting.executeScript — implemented in M3.
+// Content script: DOM scraping, Readability extraction, schema.org/OpenGraph parsing,
+// type detection, and selection capture.
+//
+// Declared in the manifest and injected on every page. Stays idle (just a message
+// listener) until the service worker triggers an extraction request.
+// Never writes to storage — returns one payload to the SW and finishes.
 
-export {}
+import { Readability } from '@mozilla/readability'
+import DOMPurify from 'dompurify'
+import type { ItemType } from '../offscreen/db'
+import type {
+  ArticleMetadata,
+  VideoMetadata,
+  ProductMetadata,
+  RecipeMetadata,
+  ImageMetadata,
+  HighlightMetadata,
+} from '../shared/metadata'
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+export type ExtractionResult =
+  | ArticleResult
+  | ImageResult
+  | VideoResult
+  | ProductResult
+  | RecipeResult
+  | HighlightResult
+
+type BaseResult = {
+  item_type: ItemType
+  title: string
+  source_url: string
+}
+
+export type ArticleResult = BaseResult & {
+  item_type: 'article'
+  raw_html: string
+  cleaned_html: string
+  plain_text: string
+  metadata: ArticleMetadata
+}
+
+export type VideoResult = BaseResult & {
+  item_type: 'video'
+  plain_text: string
+  metadata: VideoMetadata
+}
+
+export type ProductResult = BaseResult & {
+  item_type: 'product'
+  plain_text: string
+  metadata: ProductMetadata
+}
+
+export type RecipeResult = BaseResult & {
+  item_type: 'recipe'
+  plain_text: string
+  metadata: RecipeMetadata
+}
+
+export type ImageResult = BaseResult & {
+  item_type: 'image'
+  /** Resolved absolute URL of the image */
+  image_url: string
+  metadata: ImageMetadata
+}
+
+export type HighlightResult = BaseResult & {
+  item_type: 'highlight'
+  plain_text: string
+  metadata: HighlightMetadata
+}
+
+// ─── Request/response types ───────────────────────────────────────────────────
+
+export type ExtractPageRequest = { kind: 'extract.page' }
+export type ExtractHighlightRequest = { kind: 'extract.highlight' }
+export type ExtractImageRequest = { kind: 'extract.image'; imageUrl: string }
+
+export type ContentRequest = ExtractPageRequest | ExtractHighlightRequest | ExtractImageRequest
+
+// ─── OpenGraph / schema.org helpers ──────────────────────────────────────────
+
+function getMeta(name: string): string | undefined {
+  const el =
+    document.querySelector<HTMLMetaElement>(`meta[property="${name}"]`) ??
+    document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)
+  return el?.content?.trim() || undefined
+}
+
+function getJsonLd(): Record<string, unknown>[] {
+  const results: Record<string, unknown>[] = []
+  document
+    .querySelectorAll<HTMLScriptElement>('script[type="application/ld+json"]')
+    .forEach((el) => {
+      try {
+        const parsed: unknown = JSON.parse(el.textContent ?? '')
+        if (Array.isArray(parsed)) {
+          parsed.forEach((item) => {
+            if (item && typeof item === 'object') results.push(item as Record<string, unknown>)
+          })
+        } else if (parsed && typeof parsed === 'object') {
+          results.push(parsed as Record<string, unknown>)
+          // Also look inside @graph arrays
+          const graph = (parsed as Record<string, unknown>)['@graph']
+          if (Array.isArray(graph)) {
+            graph.forEach((item) => {
+              if (item && typeof item === 'object') results.push(item as Record<string, unknown>)
+            })
+          }
+        }
+      } catch {
+        // Malformed JSON-LD — skip
+      }
+    })
+  return results
+}
+
+function findJsonLdByType(type: string): Record<string, unknown> | undefined {
+  return getJsonLd().find((obj) => {
+    const t = obj['@type']
+    return t === type || (Array.isArray(t) && t.includes(type))
+  })
+}
+
+function strVal(obj: Record<string, unknown>, key: string): string | undefined {
+  const v = obj[key]
+  if (typeof v === 'string') return v.trim() || undefined
+  if (Array.isArray(v) && typeof v[0] === 'string') return (v[0] as string).trim() || undefined
+  return undefined
+}
+
+function numVal(obj: Record<string, unknown>, key: string): number | undefined {
+  const v = obj[key]
+  if (typeof v === 'number') return v
+  if (typeof v === 'string') {
+    const n = parseFloat(v)
+    return isNaN(n) ? undefined : n
+  }
+  return undefined
+}
+
+/** Parse ISO 8601 duration (e.g. "PT1H30M") to seconds. */
+function isoDurationToSeconds(iso: string): number | undefined {
+  const m = iso.match(/^PT?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/)
+  if (!m) return undefined
+  return parseInt(m[1] ?? '0') * 3600 + parseInt(m[2] ?? '0') * 60 + parseFloat(m[3] ?? '0')
+}
+
+// ─── Type detection ───────────────────────────────────────────────────────────
+
+/**
+ * Determines the item type using a layered strategy:
+ *   1. Deterministic — schema.org @type, OpenGraph og:type
+ *   2. Heuristic — Readability score, <video> element, known video hosts
+ *
+ * CLIP zero-shot classification (tiebreaker) is deferred to M5.
+ */
+export function detectType(): ItemType {
+  // 1. schema.org @type
+  const jsonLd = getJsonLd()
+  for (const obj of jsonLd) {
+    const type = obj['@type']
+    const types = Array.isArray(type) ? type : [type]
+    if (types.includes('Article') || types.includes('BlogPosting') || types.includes('NewsArticle'))
+      return 'article'
+    if (types.includes('Product')) return 'product'
+    if (types.includes('Recipe')) return 'recipe'
+    if (types.includes('VideoObject')) return 'video'
+  }
+
+  // 2. OpenGraph og:type
+  const ogType = getMeta('og:type')
+  if (ogType) {
+    if (ogType === 'article' || ogType === 'blog' || ogType === 'news.story') return 'article'
+    if (ogType === 'video' || ogType === 'video.other' || ogType === 'video.movie') return 'video'
+    if (ogType === 'product') return 'product'
+  }
+
+  // 3. Heuristics
+  if (document.querySelector('video, [itemtype*="VideoObject"]')) return 'video'
+
+  const videoHosts = ['youtube.com', 'youtu.be', 'vimeo.com', 'dailymotion.com', 'twitch.tv']
+  if (videoHosts.some((h) => location.hostname.includes(h))) return 'video'
+
+  // Readability score heuristic: if the page is article-like, treat it as article
+  try {
+    const cloned = document.cloneNode(true) as Document
+    const reader = new Readability(cloned)
+    const article = reader.parse()
+    if (article && (article.textContent?.length ?? 0) > 500) return 'article'
+  } catch {
+    // Readability can throw on malformed DOM — fall through
+  }
+
+  return 'article' // safest default for general web pages
+}
+
+// ─── Extraction helpers ───────────────────────────────────────────────────────
+
+function buildCommonMeta() {
+  return {
+    og_title: getMeta('og:title'),
+    og_description: getMeta('og:description') ?? getMeta('description'),
+    og_image: getMeta('og:image'),
+    og_site_name: getMeta('og:site_name'),
+  }
+}
+
+/** Derive best title: explicit argument (from context menu) → og:title → document.title */
+function resolveTitle(candidate?: string): string {
+  return candidate?.trim() || getMeta('og:title')?.trim() || document.title.trim() || location.href
+}
+
+export function extractArticle(): ArticleResult {
+  const raw_html = document.documentElement.outerHTML
+
+  // Readability on a clone so we don't mutate the live DOM
+  const cloned = document.cloneNode(true) as Document
+  const reader = new Readability(cloned)
+  const parsed = reader.parse()
+
+  const cleaned_html = DOMPurify.sanitize(parsed?.content ?? '', {
+    USE_PROFILES: { html: true },
+  })
+  const plain_text = parsed?.textContent?.trim() ?? ''
+
+  const jsonLd =
+    findJsonLdByType('Article') ??
+    findJsonLdByType('BlogPosting') ??
+    findJsonLdByType('NewsArticle') ??
+    {}
+
+  const metadata: ArticleMetadata = {
+    ...buildCommonMeta(),
+    schema_type: strVal(jsonLd, '@type'),
+    author: strVal(jsonLd, 'author') ?? parsed?.byline ?? undefined,
+    published_date: strVal(jsonLd, 'datePublished') ?? getMeta('article:published_time'),
+    description:
+      strVal(jsonLd, 'description') ?? getMeta('og:description') ?? getMeta('description'),
+    word_count: plain_text ? plain_text.split(/\s+/).filter(Boolean).length : undefined,
+  }
+
+  return {
+    item_type: 'article',
+    title: resolveTitle(parsed?.title ?? undefined),
+    source_url: location.href,
+    raw_html,
+    cleaned_html,
+    plain_text,
+    metadata,
+  }
+}
+
+export function extractVideo(): VideoResult {
+  const jsonLd = findJsonLdByType('VideoObject') ?? {}
+
+  // Try to build an embeddable URL (YouTube-specific for now)
+  let embed_url: string | undefined
+  const yt = location.href.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)/)
+  if (yt) embed_url = `https://www.youtube.com/embed/${yt[1]}`
+
+  const durationRaw = strVal(jsonLd, 'duration')
+  const duration = durationRaw ? isoDurationToSeconds(durationRaw) : undefined
+
+  const keywordsRaw = jsonLd['keywords']
+  const video_tags: string[] | undefined = Array.isArray(keywordsRaw)
+    ? (keywordsRaw as unknown[]).filter((k): k is string => typeof k === 'string')
+    : typeof keywordsRaw === 'string'
+      ? keywordsRaw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : undefined
+
+  const description =
+    strVal(jsonLd, 'description') ?? getMeta('og:description') ?? getMeta('description')
+
+  const metadata: VideoMetadata = {
+    ...buildCommonMeta(),
+    schema_type: strVal(jsonLd, '@type') ?? 'VideoObject',
+    channel_name: strVal(jsonLd, 'author') ?? strVal(jsonLd, 'creator'),
+    description,
+    duration,
+    upload_date: strVal(jsonLd, 'uploadDate'),
+    embed_url,
+    video_tags,
+  }
+
+  return {
+    item_type: 'video',
+    title: resolveTitle(strVal(jsonLd, 'name')),
+    source_url: location.href,
+    plain_text: [metadata.description, video_tags?.join(', ')].filter(Boolean).join('\n'),
+    metadata,
+  }
+}
+
+export function extractProduct(): ProductResult {
+  const jsonLd = findJsonLdByType('Product') ?? {}
+  const offer = (jsonLd['offers'] as Record<string, unknown> | undefined) ?? {}
+
+  const metadata: ProductMetadata = {
+    ...buildCommonMeta(),
+    schema_type: 'Product',
+    description: strVal(jsonLd, 'description') ?? getMeta('og:description'),
+    price: numVal(offer, 'price'),
+    currency: strVal(offer, 'priceCurrency'),
+    brand:
+      strVal((jsonLd['brand'] as Record<string, unknown>) ?? {}, 'name') ?? strVal(jsonLd, 'brand'),
+    availability: strVal(offer, 'availability'),
+    rating: numVal((jsonLd['aggregateRating'] as Record<string, unknown>) ?? {}, 'ratingValue'),
+    review_count: numVal(
+      (jsonLd['aggregateRating'] as Record<string, unknown>) ?? {},
+      'reviewCount'
+    ),
+  }
+
+  return {
+    item_type: 'product',
+    title: resolveTitle(strVal(jsonLd, 'name')),
+    source_url: location.href,
+    plain_text: [metadata.description, metadata.brand].filter(Boolean).join(' — '),
+    metadata,
+  }
+}
+
+export function extractRecipe(): RecipeResult {
+  const jsonLd = findJsonLdByType('Recipe') ?? {}
+
+  // recipeInstructions can be string | HowToStep[] | HowToSection[]
+  function flattenInstructions(raw: unknown): string[] {
+    if (typeof raw === 'string') return [raw]
+    if (!Array.isArray(raw)) return []
+    return raw.flatMap((item) => {
+      if (typeof item === 'string') return [item]
+      if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>
+        if (obj['@type'] === 'HowToSection') return flattenInstructions(obj['itemListElement'])
+        return [strVal(obj, 'text') ?? ''].filter(Boolean)
+      }
+      return []
+    })
+  }
+
+  const ingredients = (() => {
+    const raw = jsonLd['recipeIngredient']
+    if (Array.isArray(raw))
+      return (raw as unknown[]).filter((s): s is string => typeof s === 'string')
+    return undefined
+  })()
+
+  const instructions = flattenInstructions(jsonLd['recipeInstructions'])
+
+  const metadata: RecipeMetadata = {
+    ...buildCommonMeta(),
+    schema_type: 'Recipe',
+    description: strVal(jsonLd, 'description') ?? getMeta('og:description'),
+    author:
+      strVal((jsonLd['author'] as Record<string, unknown>) ?? {}, 'name') ??
+      strVal(jsonLd, 'author'),
+    ingredients,
+    instructions: instructions.length > 0 ? instructions : undefined,
+    yield: strVal(jsonLd, 'recipeYield'),
+    prep_time: strVal(jsonLd, 'prepTime'),
+    cook_time: strVal(jsonLd, 'cookTime'),
+    total_time: strVal(jsonLd, 'totalTime'),
+    cuisine: strVal(jsonLd, 'recipeCuisine'),
+    calories: numVal((jsonLd['nutrition'] as Record<string, unknown>) ?? {}, 'calories'),
+    rating: numVal((jsonLd['aggregateRating'] as Record<string, unknown>) ?? {}, 'ratingValue'),
+  }
+
+  return {
+    item_type: 'recipe',
+    title: resolveTitle(strVal(jsonLd, 'name')),
+    source_url: location.href,
+    plain_text: [metadata.description, ingredients?.join(', ')].filter(Boolean).join('\n'),
+    metadata,
+  }
+}
+
+/**
+ * Given a raw image URL (from the context-menu info.srcUrl) and the matching
+ * <img> element, return the highest-resolution URL available.
+ *
+ * Resolution order:
+ *   1. Largest `srcset` descriptor (by width `w` or density `x`).
+ *   2. `data-src` attribute (lazy-load pattern where img.src is a placeholder).
+ *   3. Original rawUrl from the context menu.
+ */
+function resolveBestImageUrl(rawUrl: string, img: HTMLImageElement | null): string {
+  if (img?.srcset) {
+    // Parse "url 800w, url 1600w, ..." or "url 1x, url 2x, ..."
+    const candidates = img.srcset
+      .split(',')
+      .map((part) => {
+        const [url, descriptor = '1x'] = part.trim().split(/\s+/)
+        const isWidth = descriptor.endsWith('w')
+        const value = parseFloat(descriptor)
+        return { url: url.trim(), value: isNaN(value) ? 1 : value, isWidth }
+      })
+      .filter((c) => c.url)
+
+    if (candidates.length > 0) {
+      // Prefer the largest descriptor value (widest or highest density)
+      const best = candidates.reduce((a, b) => (b.value > a.value ? b : a))
+      // Resolve to absolute URL
+      try {
+        return new URL(best.url, location.href).href
+      } catch {
+        // Malformed URL — fall through
+      }
+    }
+  }
+
+  // Lazy-load: data-src holds the real URL; img.src is a tiny placeholder
+  if (img?.dataset.src) {
+    try {
+      return new URL(img.dataset.src, location.href).href
+    } catch {
+      // Fall through
+    }
+  }
+
+  return rawUrl
+}
+
+export function extractImage(imageUrl: string): ImageResult {
+  // Find the <img> element matching the URL to get alt text, srcset, and dimensions.
+  // Also try elements whose data-src matches, for lazy-loaded images.
+  const img =
+    document.querySelector<HTMLImageElement>(`img[src="${imageUrl}"]`) ??
+    document.querySelector<HTMLImageElement>(`img[data-src="${imageUrl}"]`) ??
+    // srcset candidate: the context-menu URL may match one entry in srcset
+    Array.from(document.querySelectorAll<HTMLImageElement>('img[srcset]')).find((el) =>
+      el.srcset.includes(imageUrl)
+    ) ??
+    null
+
+  const resolvedUrl = resolveBestImageUrl(imageUrl, img)
+  const altText = img?.alt?.trim() || undefined
+  const mimeType = resolvedUrl.match(/\.(jpe?g|png|gif|webp|svg|avif)(\?|$)/i)?.[1]
+    ? `image/${resolvedUrl.match(/\.(jpe?g|png|gif|webp|svg|avif)(\?|$)/i)![1].replace('jpg', 'jpeg')}`
+    : undefined
+
+  const metadata: ImageMetadata = {
+    ...buildCommonMeta(),
+    alt_text: altText,
+    source_page_title: document.title.trim() || undefined,
+    original_width: img?.naturalWidth || undefined,
+    original_height: img?.naturalHeight || undefined,
+    mime_type: mimeType,
+  }
+
+  // Title derivation: alt → filename → page title → timestamp
+  const filename = resolvedUrl
+    .split('/')
+    .pop()
+    ?.split('?')[0]
+    ?.replace(/\.[^.]+$/, '')
+  const title =
+    altText ||
+    (filename && /^[a-z0-9_-]+$/i.test(filename) ? filename : undefined) ||
+    document.title.trim() ||
+    new Date().toISOString()
+
+  return {
+    item_type: 'image',
+    title,
+    source_url: location.href,
+    image_url: resolvedUrl,
+    metadata,
+  }
+}
+
+export function extractHighlight(): HighlightResult | null {
+  const selection = window.getSelection()
+  const text = selection?.toString().trim()
+  if (!text) return null
+
+  // Gather surrounding context: walk up to find a parent paragraph/block
+  let surroundingContext: string | undefined
+  const anchorNode = selection?.anchorNode
+  if (anchorNode) {
+    const block =
+      anchorNode.nodeType === Node.TEXT_NODE
+        ? anchorNode.parentElement?.closest('p, li, blockquote, td, h1, h2, h3, h4')
+        : (anchorNode as Element).closest?.('p, li, blockquote, td, h1, h2, h3, h4')
+    if (block) {
+      const full = block.textContent?.trim() ?? ''
+      if (full.length > text.length && full.length < 2000) {
+        surroundingContext = full
+      }
+    }
+  }
+
+  const metadata: HighlightMetadata = {
+    ...buildCommonMeta(),
+    source_page_title: document.title.trim() || undefined,
+    surrounding_context: surroundingContext,
+  }
+
+  return {
+    item_type: 'highlight',
+    title: text.length > 80 ? text.slice(0, 77) + '…' : text,
+    source_url: location.href,
+    plain_text: text,
+    metadata,
+  }
+}
+
+// ─── Main extraction dispatcher ───────────────────────────────────────────────
+
+function extractPage(): ExtractionResult {
+  const type = detectType()
+  switch (type) {
+    case 'video':
+      return extractVideo()
+    case 'product':
+      return extractProduct()
+    case 'recipe':
+      return extractRecipe()
+    default:
+      return extractArticle()
+  }
+}
+
+// ─── Message listener ─────────────────────────────────────────────────────────
+
+// Synchronously register listener at module load time
+chrome.runtime.onMessage.addListener(
+  (message: ContentRequest, _sender, sendResponse: (result: ExtractionResult | null) => void) => {
+    try {
+      switch (message.kind) {
+        case 'extract.page':
+          sendResponse(extractPage())
+          break
+
+        case 'extract.highlight':
+          sendResponse(extractHighlight())
+          break
+
+        case 'extract.image':
+          sendResponse(extractImage(message.imageUrl))
+          break
+
+        default:
+          return false // not handled
+      }
+    } catch (err) {
+      console.error('[Content] Extraction error:', err)
+      sendResponse(null)
+    }
+    return false // responses are synchronous (Readability is sync)
+  }
+)
+
+// Export onExecute for crxjs loader (no-op, listener already registered above)
+export function onExecute() {
+  // Listener is already registered synchronously above
+}

@@ -59,15 +59,15 @@ Goal: SQLite Wasm on OPFS, schema migrated, a trivial row round-trips from the s
 
 Goal: the user can save an article, image, or highlight and the row is in SQLite before the save is acknowledged. No embedding yet.
 
-- [ ] Content script: Readability.js on a cloned document, DOMPurify sanitization, schema.org/JSON-LD/OpenGraph extraction, image `srcset`/`data-src` resolution, selection capture.
-- [ ] Layered type detector (deterministic → heuristic, CLIP deferred to M5). ([ARCHITECTURE.md §5.3](ARCHITECTURE.md#53-type-detection))
-- [ ] Image title derivation: alt → filename → page title → timestamp. ([PRD.md §Other Content Types](PRD.md#other-content-types))
-- [ ] Service worker handler `save.article` / `save.image` / `save.highlight` / `save.video`:
+- [x] Content script: Readability.js on a cloned document, DOMPurify sanitization, schema.org/JSON-LD/OpenGraph extraction, image `srcset`/`data-src` resolution, selection capture.
+- [x] Layered type detector (deterministic → heuristic, CLIP deferred to M5). ([ARCHITECTURE.md §5.3](ARCHITECTURE.md#53-type-detection))
+- [x] Image title derivation: alt → filename → page title → timestamp. ([PRD.md §Other Content Types](PRD.md#other-content-types))
+- [x] Service worker handler `save.article` / `save.image` / `save.highlight` / `save.video`:
   1. Validates payload.
   2. Persists `items` row with `status = 'pending_embedding'` and a `jobs` row (`kind='embed'`, `next_run_at = now`) in one transaction.
   3. ACKs the save to the user.
-- [ ] Context menu wiring for images, selections, screenshots (`chrome.tabs.captureVisibleTab`).
-- [ ] Toolbar icon pulses during capture; side panel receives a `job.status` event and renders a placeholder card with "Indexing…" badge.
+- [x] Context menu wiring for images, selections, screenshots (`chrome.tabs.captureVisibleTab`).
+- [x] Toolbar icon pulses during capture; side panel receives a `job.status` event and renders a placeholder card with "Indexing…" badge.
 
 **Exit criteria:** saving an article on a real page produces a durable row, an `Indexing…` card in the side panel, and a pending `jobs` row. Killing the extension mid-save after ACK and reopening still shows the row.
 
