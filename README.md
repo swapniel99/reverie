@@ -40,7 +40,7 @@ Search runs entirely in the offscreen document: your query is embedded by CLIP, 
 | Language | TypeScript (strict) |
 | UI | Preact + TailwindCSS |
 | Storage | SQLite Wasm (`@sqlite.org/sqlite-wasm`) on OPFS |
-| ML | Transformers.js — CLIP ViT-B/32 (WebGPU / WASM+SIMD / WASM) |
+| ML | Transformers.js — MobileClip (Xenova/mobileclip_s2 or _blt), FP32 or Q4 quantization |
 | Vector index | `hnswlib-wasm` (HNSW, cosine), persisted to OPFS |
 | Full-text | FlexSearch, persisted to OPFS |
 | Thumbnails | IndexedDB |

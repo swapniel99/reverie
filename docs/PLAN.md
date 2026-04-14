@@ -92,14 +92,14 @@ Goal: a minimally usable UI on top of Phase 1 data.
 
 Goal: CLIP loaded and encoding in the offscreen document, behind the right backend.
 
-- [ ] Integrate Transformers.js; verify the pinned CLIP ViT-B/32 model ID. **Check Context7 for the latest Transformers.js API** before wiring (`pipeline`, `RawImage`, WebGPU flags — these have shifted across minor versions).
+- [ ] Integrate Transformers.js; verify the model ID. **Check Context7 for the latest Transformers.js API** before wiring (`pipeline`, `RawImage`, WebGPU flags — these have shifted across minor versions).
 - [ ] Backend selection at init: WebGPU (FP16) → WASM+SIMD+threads (INT8) → WASM single-thread (INT8). ([ARCHITECTURE.md §5.2](ARCHITECTURE.md#52-backend-selection))
 - [ ] Model download flow: onboarding screen with progress events over a `Port`, weights cached via the Cache API, CSP-allowlisted origin only.
 - [ ] Warm-start check: second load under 1s on the reference device.
-- [ ] `clip.encodeText(string)` and `clip.encodeImage(ImageBitmap)` exposed through the message bus; returns `Float32Array` with dimension read from `schema_meta`, not hardcoded.
+- [ ] `clip.encodeText(string)` and `clip.encodeImage(ImageBitmap)` exposed through the message bus; returns `Float16Array` with dimension read from `schema_meta`, not hardcoded.
 - [ ] Settings page surfaces the selected backend and measured cold/warm start.
 
-**Exit criteria:** an ad-hoc "embed this text" test call returns a 512-dim vector in < 80 ms warm on the reference device; cold start banner works; no network calls outside the allowlisted CDN (asserted by a Puppeteer network audit).
+**Exit criteria:** an ad-hoc "embed this text" test call returns a d-dim vector in < 80 ms warm on the reference device; cold start banner works; no network calls outside the allowlisted CDN (asserted by a Puppeteer network audit).
 
 ---
 

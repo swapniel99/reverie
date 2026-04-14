@@ -94,7 +94,7 @@ All tiers share a single per-origin quota (~60% of total disk on Chromium). Budg
 | **SQLite Wasm + OPFS** | OPFS VFS with sync access handles | `items`, `tags`, `item_tags`, `jobs`, `embeddings_meta` |
 | **OPFS (raw files)** | OPFS | Serialized HNSW blob, serialized FlexSearch blob, backup exports |
 | **IndexedDB** | Browser-managed | Image/video thumbnail blobs (keyed by `thumbnail_blob_id`) |
-| **Cache API** | Browser-managed | CLIP model weights (`/onnx-community/clip-vit-base-patch32`) |
+| **Cache API** | Browser-managed | CLIP model weights |
 
 The extension calls `navigator.storage.persist()` during onboarding to opt into persistent mode and avoid eviction.
 
@@ -118,7 +118,7 @@ CREATE INDEX idx_items_status  ON items(status);
 CREATE INDEX idx_items_type    ON items(item_type, created_at DESC);
 ```
 
-Embeddings are stored inline in `items.embedding` as a 2 KB `BLOB` (512 × float32). The HNSW index stores only `(item_id, vector_ref)` so it can be rebuilt from SQLite if corrupted.
+Embeddings are stored inline in `items.embedding` as a `BLOB` (512-dim, Q4 on WASM / FP32 on WebGPU). The HNSW index stores only `(item_id, vector_ref)` so it can be rebuilt from SQLite if corrupted.
 
 ### 3.3 Tag Denormalization
 
@@ -162,19 +162,33 @@ The durable two-phase pipeline is the load-bearing correctness guarantee: **no u
 
 ### 5.1 Model Selection and Loading
 
-Reverie ships with a single model: **CLIP ViT-B/32** via Transformers.js, giving a shared 512-dim text/image embedding space. Weights are fetched once from Hugging Face (or a pinned mirror allowlisted in the CSP) and cached via the Cache API. First-run download is ~150 MB and gated behind an onboarding progress screen.
+Reverie ships with a lightweight CLIP variant via Transformers.js: **Xenova/mobileclip_s2** or **Xenova/mobileclip_blt**, giving a shared 512-dim text/image embedding space. Weights are fetched once from Hugging Face (or a pinned mirror allowlisted in the CSP) and cached via the Cache API.
+
+**Quantization:** Only FP32 and Q4 quantizations are supported for MobileClip; other quantization schemes cause operator incompatibility in Transformers.js. Both backends can use either format; the choice trades off speed vs. memory footprint.
+
+First-run download is ~40–60 MB (Q4) to ~150 MB (FP32) and gated behind an onboarding progress screen.
 
 ### 5.2 Backend Selection
 
 At offscreen-document initialization:
 
-```
-if (navigator.gpu && await gpu.requestAdapter()) → WebGPU (FP16)
-else if (crossOriginIsolated && SharedArrayBuffer) → WASM + SIMD + threads (INT8)
-else → WASM single-thread (INT8)
+```ts
+if (navigator.gpu && await gpu.requestAdapter()) {
+  // WebGPU — fastest backend
+  backend = 'webgpu';
+  dtype = 'fp32'; // or 'q4' for lower memory; ~30–80ms text, ~80–150ms image (FP32)
+} else if (crossOriginIsolated && SharedArrayBuffer) {
+  // WASM + SIMD + threads — ~3–5x slower than WebGPU
+  backend = 'wasm';
+  dtype = 'q4'; // required for memory efficiency
+} else {
+  // WASM single-thread — legacy fallback, ~1–2 embeddings/sec
+  backend = 'wasm';
+  dtype = 'q4'; // required for memory efficiency
+}
 ```
 
-The selected backend is logged to telemetry (local only) and surfaced in the settings page so users understand their performance tier. Quantization is selected at download time to match the backend.
+The selected backend and dtype are logged to telemetry (local only) and surfaced in the settings page so users understand their performance tier. Model and quantization are selected at download time based on the detected backend and available memory.
 
 ### 5.3 Type Detection
 

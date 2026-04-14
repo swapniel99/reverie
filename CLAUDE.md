@@ -39,7 +39,7 @@ pnpm test:e2e --grep "test name"
 | Language | TypeScript strict mode |
 | UI | Preact + TailwindCSS (side panel + options page) |
 | Storage | SQLite Wasm (`@sqlite.org/sqlite-wasm`) over OPFS, IndexedDB for thumbnails, Cache API for model weights |
-| ML | Transformers.js — CLIP ViT-B/32, WebGPU-first with WASM/SIMD fallback |
+| ML | Transformers.js — MobileClip (Xenova/mobileclip_s2 or _blt), FP32 or Q4 quantization |
 | Vector index | `hnswlib-wasm` (HNSW, cosine distance), persisted to OPFS |
 | Full-text search | FlexSearch, persisted to OPFS |
 | Tests | Vitest (unit), Playwright (e2e with real Chrome profile) |
@@ -111,7 +111,7 @@ CREATE TABLE items (
     status TEXT CHECK(status IN ('pending_embedding','indexed','failed')),
     source_url TEXT,
     raw_html TEXT, cleaned_html TEXT, plain_text TEXT,
-    embedding BLOB,             -- 512-dim float32 (CLIP ViT-B/32)
+    embedding BLOB,             -- 512-dim (Q4 on WASM, FP32 on WebGPU)
     embedding_model_version TEXT NOT NULL,
     metadata_json TEXT,         -- schema.org, OpenGraph, extraction results
     tags_json TEXT,             -- denormalized cache of item_tags join
@@ -145,7 +145,7 @@ CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ## Search Pipeline
 
 All in offscreen document:
-1. `CLIP.encodeText(query)` → 512-dim vector
+1. `CLIP.encodeText(query)` → d-dim vector
 2. `HNSW.knn(vec, k=50)` + `FlexSearch.search(q, k=50)` (parallel)
 3. RRF fusion: `score = Σ 1 / (60 + rank)` across both result sets
 4. Apply filters (item_type, date range, tags)
@@ -173,6 +173,16 @@ When the extension ships a new CLIP model version, the entire corpus must be re-
 - Items not yet re-embedded fall back to FlexSearch-only ranking during migration.
 
 See ARCHITECTURE.md §12 for the full procedure.
+
+## ML Model Details
+
+Reverie uses **Xenova/mobileclip_s2** or **Xenova/mobileclip_blt** from Transformers.js, which produce 512-dim embeddings. Backend detection and quantization selection:
+
+- **WebGPU:** Available if `navigator.gpu` and `gpu.requestAdapter()` succeed. Can use FP32 (fastest) or Q4 (lower memory). ~30–80ms per text embedding, ~80–150ms per image (FP32).
+- **WASM+SIMD+threads:** Requires `crossOriginIsolated` and `SharedArrayBuffer`. Uses Q4 (4-bit) quantization for memory efficiency. ~3–5x slower than WebGPU.
+- **WASM single-thread:** Fallback for legacy browsers. Uses Q4. ~1–2 embeddings/sec.
+
+⚠️ **Only FP32 and Q4 quantizations work** with MobileClip; INT8 and other schemes cause operator incompatibility.
 
 ## Library Docs
 

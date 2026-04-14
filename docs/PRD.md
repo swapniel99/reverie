@@ -105,7 +105,7 @@ CREATE TABLE items (
     raw_html            TEXT,
     cleaned_html        TEXT,
     plain_text          TEXT,
-    embedding           BLOB NOT NULL,  -- 512-dim float32 array (2KB) for CLIP
+    embedding           BLOB NOT NULL,  -- 512-dim vector from CLIP
     metadata_json       TEXT,            -- schema.org fields, extraction results
     tags_json           TEXT,            -- JSON array of tag names, e.g. ["cooking", "inspiration"]
     thumbnail_blob_id   TEXT,            -- IndexedDB key for image/video thumbnail
@@ -136,7 +136,7 @@ CREATE TABLE item_tags (
 | `raw_html` | TEXT | Original HTML from page scrape (for articles); null for images/videos |
 | `cleaned_html` | TEXT | After Readability.js + DOMPurify; used for the distraction-free view |
 | `plain_text` | TEXT | Extracted text content; indexed by FlexSearch alongside title |
-| `embedding` | BLOB | 512-element float32 vector from CLIP; enables cosine similarity search |
+| `embedding` | BLOB | 512-dim vector from CLIP; enables cosine similarity search |
 | `metadata_json` | TEXT | Structured data: schema.org extractions (price, ingredients, yield), dominant colors, extracted entities, video duration, etc. |
 | `tags_json` | TEXT | JSON array of tag names; kept in sync with `item_tags` table on tag add/remove; avoids JOIN for item retrieval |
 | `thumbnail_blob_id` | TEXT | Key to IndexedDB blob for image/video thumbnails; reduces SQLite size |
