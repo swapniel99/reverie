@@ -384,24 +384,38 @@ export function extractArticle(): ArticleResult {
 export function extractVideo(): VideoResult {
   const rawJsonLd = findJsonLdByType('VideoObject') ?? {}
 
+  // YouTube video ID from the current URL — updates immediately on SPA navigation,
+  // making it the ground truth for detecting stale DOM metadata.
+  const ytCurrentId = location.href.match(/[?&]v=([\w-]+)/)?.[1]
+
+  // og:url video ID — YouTube updates og: meta tags and JSON-LD together (after
+  // document.title). If og:url shows a different video ID than the URL, all og: tags
+  // and JSON-LD are still from the previous video.
+  const ogUrlId = ytCurrentId ? (getMeta('og:url') ?? '').match(/[?&]v=([\w-]+)/)?.[1] : undefined
+  const isStaleByOgUrl = !!(ytCurrentId && ogUrlId && ogUrlId !== ytCurrentId)
+
   // SPA staleness guard: on pages like YouTube that use history.pushState navigation,
   // location.href updates immediately but the JSON-LD VideoObject in the DOM may still
   // reflect the previous video. Detect staleness via two cross-checks:
   //
-  // 1. YouTube: thumbnailUrl contains the video ID (e.g. /vi/VIDEO_ID/). Compare with
-  //    the video ID in location.href — if they differ, the JSON-LD is from the old video.
-  // 2. General: if the JSON-LD name doesn't appear in document.title (which YouTube and
-  //    most SPAs update quickly), treat the JSON-LD as stale.
+  // 1a. YouTube: thumbnailUrl contains the video ID (e.g. /vi/VIDEO_ID/). Compare with
+  //     the video ID in location.href — if they differ, the JSON-LD is from the old video.
+  // 1b. YouTube: og:url contains the video ID. If it differs from location.href, both
+  //     og: tags and JSON-LD lag behind (covers cases where thumbnailUrl is absent).
+  // 2.  General: if the JSON-LD name doesn't appear in document.title (which YouTube and
+  //     most SPAs update quickly), treat the JSON-LD as stale.
   const isStaleJsonLd = (() => {
     const jsonLdName = strVal(rawJsonLd, 'name')
     if (!jsonLdName) return false // no JSON-LD at all, nothing to guard against
 
-    // Strategy 1: YouTube thumbnail URL video-ID cross-check
-    const ytCurrentId = location.href.match(/[?&]v=([\w-]+)/)?.[1]
     if (ytCurrentId) {
+      // Strategy 1a: thumbnailUrl video-ID cross-check
       const thumbnailUrl = strVal(rawJsonLd, 'thumbnailUrl')
       const ytJsonLdId = thumbnailUrl?.match(/\/vi\/([\w-]+)\//)?.[1]
       if (ytJsonLdId && ytJsonLdId !== ytCurrentId) return true
+
+      // Strategy 1b: og:url video-ID cross-check (covers missing/cleared thumbnailUrl)
+      if (isStaleByOgUrl) return true
     }
 
     // Strategy 2: document.title cross-check (updates within ~100ms on SPA navigation)
@@ -446,9 +460,25 @@ export function extractVideo(): VideoResult {
     video_tags,
   }
 
+  // Build title from the safest available source.
+  // og:title lags behind document.title on YouTube SPA navigation — skip it when
+  // og:url shows a different video ID (isStaleByOgUrl), falling through to
+  // document.title which YouTube updates first. Strip "- YouTube" for a clean title.
+  const resolvedTitle = (() => {
+    const fromJsonLd = strVal(jsonLd, 'name')
+    if (fromJsonLd) return fromJsonLd
+    const fromOg = getMeta('og:title')
+    if (fromOg && !isStaleByOgUrl) return fromOg.trim()
+    const fromDoc = document.title
+      .trim()
+      .replace(/\s*[-–]\s*YouTube\s*$/, '')
+      .trim()
+    return fromDoc || fromOg?.trim() || location.href
+  })()
+
   return {
     item_type: 'video',
-    title: resolveTitle(strVal(jsonLd, 'name')),
+    title: resolvedTitle,
     source_url: location.href,
     plain_text: [metadata.description, video_tags?.join(', ')].filter(Boolean).join('\n'),
     metadata,

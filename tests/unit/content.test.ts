@@ -443,6 +443,69 @@ describe('extractVideo SPA staleness guard', () => {
     // Too short to trigger the guard → JSON-LD is trusted
     expect(result.metadata.description).toBe('Brief clip')
   })
+
+  it('ignores stale JSON-LD when og:url shows a different YouTube video ID (Strategy 1b)', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video - YouTube'
+    // JSON-LD has no thumbnailUrl (cleared mid-transition) but og:url still shows old ID
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title That Is Long Enough',
+      description: 'Old description',
+    })
+    setMeta('og:url', 'https://www.youtube.com/watch?v=oldVideoId')
+    const result = extractVideo()
+    // og:url mismatch → JSON-LD is stale → title falls back to document.title (suffix stripped)
+    expect(result.title).toBe('New Video')
+    expect(result.metadata.description).toBeUndefined()
+  })
+
+  it('uses og:title when JSON-LD is stale but og:url matches current video', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video Title - YouTube'
+    // thumbnailUrl shows old ID → JSON-LD is stale, but og: tags are already updated
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title',
+      description: 'Old description',
+      thumbnailUrl: 'https://i.ytimg.com/vi/oldVideoId/maxresdefault.jpg',
+    })
+    setMeta('og:url', 'https://www.youtube.com/watch?v=newVideoId')
+    setMeta('og:title', 'New Video Title')
+    const result = extractVideo()
+    // JSON-LD stale (Strategy 1a), but og:url is fresh → og:title is safe to use
+    expect(result.title).toBe('New Video Title')
+  })
+
+  it('skips stale og:title and uses document.title when og:url also shows old video ID', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video - YouTube'
+    // Both JSON-LD and og: tags are still from the previous video
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title That Is Long Enough',
+      description: 'Old description',
+      thumbnailUrl: 'https://i.ytimg.com/vi/oldVideoId/maxresdefault.jpg',
+    })
+    setMeta('og:url', 'https://www.youtube.com/watch?v=oldVideoId')
+    setMeta('og:title', 'Old Video Title That Is Long Enough')
+    const result = extractVideo()
+    // Both JSON-LD and og:title are stale → document.title used, suffix stripped
+    expect(result.title).toBe('New Video')
+    expect(result.metadata.description).toBeUndefined()
+  })
 })
 
 // ─── extractProduct ───────────────────────────────────────────────────────────
