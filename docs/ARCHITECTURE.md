@@ -47,6 +47,9 @@ The service worker is the router. It owns:
 - Context menu registration ("Save Image", "Capture Screenshot", "Save Highlight").
 - The **offscreen document lifecycle**: creation with reason `WORKERS` + `DOM_PARSER`, keep-alive during active jobs, teardown on idle.
 - **Job queue dispatch**: reads `pending_embedding` rows from SQLite on wake-up, pushes them to the offscreen document, handles timeouts.
+- **Fetch proxy** (via `self.addEventListener('fetch')`):
+  1. Offscreen document requests — injects `COOP: same-origin` + `COEP: require-corp` response headers, enabling `crossOriginIsolated` for `SharedArrayBuffer` and OPFS sync access.
+  2. Cross-origin image/video subresources — injects `Cross-Origin-Resource-Policy: cross-origin` so the side panel can display images from external origins without CORB blocking.
 
 It holds no state beyond what the browser gives it. All durable state is in SQLite.
 
@@ -280,11 +283,12 @@ type Envelope<T = unknown> = {
 
 ## 8. Security and Privacy
 
-- **CSP** in the manifest blocks all `connect-src` except the pinned model CDN. `script-src` is `self` only.
+- **CSP** in the manifest scopes `connect-src` to `self` + the pinned Hugging Face model CDN only. `script-src` is `self` only. `img-src`, `frame-src`, and `media-src` allow `https:` so the panel can display thumbnails and link out to external content without inline data URIs.
+- **`host_permissions: ['<all_urls>']`** — required for the service worker fetch proxy to intercept and re-serve cross-origin image/video requests with `Cross-Origin-Resource-Policy: cross-origin`.
 - **No remote code** — Transformers.js and all dependencies are bundled.
 - **DOMPurify** sanitizes any HTML before it touches the DOM in the distraction-free viewer.
 - **Backup encryption** is opt-in: AES-GCM with a key derived from the user passphrase via PBKDF2 (≥600k iterations). The passphrase is never persisted.
-- **Network audit** — a CI test boots the extension in a Puppeteer fixture, exercises save and search, and asserts that the only outbound requests go to the allowlisted CDN.
+- **Network audit** — a CI test boots the extension in a Puppeteer fixture, exercises save and search, and asserts that the only outbound requests go to the allowlisted CDN and thumbnail/image origins.
 
 ## 9. Resource Management
 

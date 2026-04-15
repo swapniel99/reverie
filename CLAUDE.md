@@ -96,7 +96,8 @@ M0 stubs exist for all directories; implementation fills in per milestone.
 
 ```
 src/
-  background/        # Service worker — event routing, job queue orchestration, MV3 wake-up recovery
+  background/        # Service worker — event routing, job queue orchestration, MV3 wake-up recovery,
+                     #   fetch proxy (COOP/COEP headers for offscreen doc; CORP headers for cross-origin images/videos)
   offscreen/         # Offscreen document — SQLite Wasm, HNSW, FlexSearch, Transformers.js (CLIP)
     index.ts         # Message router; handles all db.* and backend.detect kinds
     db.ts            # DatabaseClient (Worker bridge) + Repository (typed data access)
@@ -139,7 +140,7 @@ These rules apply to every PR. Violating them breaks the architecture.
 
 2. **Transactional writes.** Any write that spans more than one row or store (SQLite + HNSW + FlexSearch) must be wrapped so partial state is impossible on crash.
 
-3. **No network surprises.** The CSP allows only the pinned Hugging Face mirror. Every new dependency must be audited for runtime `fetch()` calls. The Playwright network audit test is the enforcement gate — it fails the build on unexpected outbound requests.
+3. **No network surprises.** The CSP allows only the pinned Hugging Face mirror for `connect-src`. Image/video display fetches are handled by the service worker fetch proxy (which injects `CORP: cross-origin`), not by outbound XHR/fetch from extension pages. Every new dependency must be audited for runtime `fetch()` calls. The Playwright network audit test is the enforcement gate — it fails the build on unexpected outbound requests.
 
 4. **Never hardcode model constants.** Embedding dimension, model ID, quantization, and `TEXT_MAX_LENGTH` (the tokenizer `max_length`) are read from `schema_meta` and a single constants module — never hardcoded elsewhere. This keeps the model upgrade path (ARCHITECTURE.md §12) cheap and allows tuning the token budget without a model change.
 
