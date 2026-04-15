@@ -6,6 +6,8 @@ import { GridView } from './components/GridView'
 import { DetailView } from './components/DetailView'
 import { FocusMode } from './components/FocusMode'
 import { DebugPanel } from './components/DebugPanel'
+import { ThemeToggle } from './components/ThemeToggle'
+import { useTheme } from './hooks/useTheme'
 import type { Filters } from './components/GridView'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -26,6 +28,7 @@ type JobStatusPayload = {
 // ─── App ──────────────────────────────────────────────────────────────────────
 
 export function App() {
+  const { mode, setThemeMode } = useTheme()
   const [view, setView] = useState<View>({ kind: 'grid' })
   const [items, setItems] = useState<GridItem[]>([])
   const [pinnedItems, setPinnedItems] = useState<GridItem[]>([])
@@ -180,7 +183,10 @@ export function App() {
         >
           Reverie
         </button>
-        <DebugPanel onCleared={() => void refreshAll()} />
+        <div class="flex items-center gap-3">
+          <ThemeToggle mode={mode} onModeChange={setThemeMode} />
+          <DebugPanel onCleared={() => void refreshAll()} />
+        </div>
       </header>
 
       {/* View switcher */}
@@ -199,6 +205,7 @@ export function App() {
         {view.kind === 'detail' && (
           <DetailView
             itemId={view.itemId}
+            themeMode={mode}
             onBack={goToGrid}
             onOpenFocus={goToFocus}
             onPinChange={handlePinChange}
