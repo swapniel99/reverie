@@ -150,31 +150,45 @@ function isoDurationToSeconds(iso: string): number | undefined {
 
 // ─── Type detection ───────────────────────────────────────────────────────────
 
-/** 
- * Detects if the current page is likely a homepage, search result, or listing/catalog 
+/**
+ * Detects if the current page is likely a homepage, search result, or listing/catalog
  * rather than a specific item detail page.
  */
 function isListingPage(): boolean {
-  const p = window.location.pathname || "/";
-  const h = window.location.href || "";
-  const domain = window.location.hostname || "";
+  const p = window.location.pathname || '/'
+  const h = window.location.href || ''
+  const domain = window.location.hostname || ''
 
   // Any root-level homepage should be treated as a listing
-  if (p === "/" || p === "/index.html" || p === "/home") return true;
+  if (p === '/' || p === '/index.html' || p === '/home') return true
 
   // Search and Category patterns are listings regardless of domain
-  const listingPatterns = ["/search", "/category", "/categories", "/collections", "/browse", "/shop/", "/listing", "/tags", "/recipes", "/products", "/index"];
-  if (listingPatterns.some(pattern => p.toLowerCase().includes(pattern))) return true;
+  const listingPatterns = [
+    '/search',
+    '/category',
+    '/categories',
+    '/collections',
+    '/browse',
+    '/shop/',
+    '/listing',
+    '/tags',
+    '/recipes',
+    '/products',
+    '/index',
+  ]
+  if (listingPatterns.some((pattern) => p.toLowerCase().includes(pattern))) return true
 
   // Common listing query params
-  const lowHref = h.toLowerCase();
-  if (lowHref.includes("search_query=") || lowHref.includes("query=") || lowHref.includes("&q=")) return true;
-  if (lowHref.includes("filter=") || lowHref.includes("sort=")) return true;
+  const lowHref = h.toLowerCase()
+  if (lowHref.includes('search_query=') || lowHref.includes('query=') || lowHref.includes('&q='))
+    return true
+  if (lowHref.includes('filter=') || lowHref.includes('sort=')) return true
 
   // Amazon specific (searching or browsing)
-  if (domain.includes("amazon.") && (lowHref.includes("/s?") || lowHref.includes("/b?"))) return true;
+  if (domain.includes('amazon.') && (lowHref.includes('/s?') || lowHref.includes('/b?')))
+    return true
 
-  return false;
+  return false
 }
 
 /**
@@ -186,98 +200,121 @@ function isListingPage(): boolean {
  * It uses a Listing Guard to avoid misclassifying homepages/search pages as items.
  */
 export function detectType(): ItemType {
-  const isListing = isListingPage();
-  const domain = location.hostname;
-  const ogType = getMeta("og:type");
-  const twitterCard = getMeta("twitter:card");
+  const isListing = isListingPage()
+  const domain = location.hostname
+  const ogType = getMeta('og:type')
+  const twitterCard = getMeta('twitter:card')
 
-  const jsonLd = getJsonLd();
+  const jsonLd = getJsonLd()
   const allJsonLdTypes = jsonLd.flatMap((obj) => {
-    const t = obj["@type"];
-    return Array.isArray(t) ? (t as string[]) : [t as string];
-  });
+    const t = obj['@type']
+    return Array.isArray(t) ? (t as string[]) : [t as string]
+  })
 
   // URL-path heuristics for video hosts
   const isVideoPath =
-    (domain.includes("youtube.com") && (location.pathname === "/watch" || location.pathname.startsWith("/shorts/"))) ||
-    (domain.includes("youtu.be") && location.pathname.length > 1) ||
-    (domain.includes("vimeo.com") && /^\/\d+/.test(location.pathname)) ||
-    (domain.includes("twitch.tv") && (location.pathname.includes("/videos/") || location.pathname.includes("/v/")));
+    (domain.includes('youtube.com') &&
+      (location.pathname === '/watch' || location.pathname.startsWith('/shorts/'))) ||
+    (domain.includes('youtu.be') && location.pathname.length > 1) ||
+    (domain.includes('vimeo.com') && /^\/\d+/.test(location.pathname)) ||
+    (domain.includes('twitch.tv') &&
+      (location.pathname.includes('/videos/') || location.pathname.includes('/v/')))
 
   // 1. RECIPE (High specificity)
   if (!isListing) {
-    const recipeDomains = ["seriouseats.com", "allrecipes.com", "foodnetwork.com", "delish.com", "epicurious.com", "food52.com"];
+    const recipeDomains = [
+      'seriouseats.com',
+      'allrecipes.com',
+      'foodnetwork.com',
+      'delish.com',
+      'epicurious.com',
+      'food52.com',
+    ]
     if (
-      allJsonLdTypes.includes("Recipe") ||
-      ogType === "recipe" ||
+      allJsonLdTypes.includes('Recipe') ||
+      ogType === 'recipe' ||
       recipeDomains.some((d) => domain.includes(d)) ||
-      document.querySelector("[itemprop=\"recipeIngredient\"]") ||
-      (document.querySelector("h1, h2")?.textContent?.toLowerCase().includes("recipe") &&
-        document.body.innerText.includes("Ingredients") &&
-        (document.body.innerText.includes("Instructions") || document.body.innerText.includes("Directions")))
+      document.querySelector('[itemprop="recipeIngredient"]') ||
+      (document.querySelector('h1, h2')?.textContent?.toLowerCase().includes('recipe') &&
+        document.body.innerText.includes('Ingredients') &&
+        (document.body.innerText.includes('Instructions') ||
+          document.body.innerText.includes('Directions')))
     ) {
-      return "recipe";
+      return 'recipe'
     }
   }
 
   // 2. PRODUCT (High specificity)
   if (!isListing) {
     const productDomains = [
-      "amazon.", "ebay.", "flipkart.", "target.com", "walmart.com", "bestbuy.com",
-      "etsy.com", "apple.com", "homedepot.com", "ikea.com", "nike.com"
-    ];
+      'amazon.',
+      'ebay.',
+      'flipkart.',
+      'target.com',
+      'walmart.com',
+      'bestbuy.com',
+      'etsy.com',
+      'apple.com',
+      'homedepot.com',
+      'ikea.com',
+      'nike.com',
+    ]
     if (
-      allJsonLdTypes.includes("Product") ||
-      ogType === "product" ||
-      twitterCard === "product" ||
-      getMeta("product:price:amount") ||
+      allJsonLdTypes.includes('Product') ||
+      ogType === 'product' ||
+      twitterCard === 'product' ||
+      getMeta('product:price:amount') ||
       productDomains.some((h) => domain.includes(h)) ||
-      document.querySelector("button[id*=\"add-to-cart\" i], button[class*=\"add-to-cart\" i], button[id*=\"buy-button\" i]")
+      document.querySelector(
+        'button[id*="add-to-cart" i], button[class*="add-to-cart" i], button[id*="buy-button" i]'
+      )
     ) {
-      return "product";
+      return 'product'
     }
   }
 
   // 3. VIDEO (Specific paths or VideoObject JSON-LD)
   if (
-    allJsonLdTypes.includes("VideoObject") ||
-    (ogType && (ogType === "video" || ogType.startsWith("video."))) ||
+    allJsonLdTypes.includes('VideoObject') ||
+    (ogType && (ogType === 'video' || ogType.startsWith('video.'))) ||
     isVideoPath
   ) {
     // Even on listings, if it's a specific VideoObject (like a featured video) we might want it,
     // but the isVideoPath check is the primary anchor for YouTube-like sites.
-    return "video";
+    return 'video'
   }
 
   // 4. ARTICLE (Default for non-specialized pages)
-  const articleTypes = ["Article", "BlogPosting", "NewsArticle"];
+  const articleTypes = ['Article', 'BlogPosting', 'NewsArticle']
   if (
-    allJsonLdTypes.some((t) => typeof t === "string" && articleTypes.includes(t)) ||
-    (ogType && ["article", "blog", "news.story"].includes(ogType)) ||
-    ["medium.com", "substack.com", "nytimes.com", "theguardian.com", "wsj.com"].some(d => domain.includes(d))
+    allJsonLdTypes.some((t) => typeof t === 'string' && articleTypes.includes(t)) ||
+    (ogType && ['article', 'blog', 'news.story'].includes(ogType)) ||
+    ['medium.com', 'substack.com', 'nytimes.com', 'theguardian.com', 'wsj.com'].some((d) =>
+      domain.includes(d)
+    )
   ) {
-    return "article";
+    return 'article'
   }
 
   // 5. HEURISTICS (Fallbacks)
   // Check for video tags, but only on non-listing pages to avoid background previews.
-  if (!isListing && document.querySelector("video, [itemtype*=\"VideoObject\"]")) {
-    return "video";
+  if (!isListing && document.querySelector('video, [itemtype*="VideoObject"]')) {
+    return 'video'
   }
 
   // Readability score heuristic (only if not already classified)
   try {
-    const cloned = document.cloneNode(true) as Document;
-    const reader = new Readability(cloned);
-    const article = reader.parse();
+    const cloned = document.cloneNode(true) as Document
+    const reader = new Readability(cloned)
+    const article = reader.parse()
     if (article && (article.textContent?.length ?? 0) > 500) {
-      return "article";
+      return 'article'
     }
   } catch {
     // Readability failed
   }
 
-  return "article"; // Safe default
+  return 'article' // Safe default
 }
 
 // ─── Extraction helpers ───────────────────────────────────────────────────────
@@ -433,12 +470,15 @@ export function extractProduct(): ProductResult {
 
   // DOM Fallbacks (Amazon, etc.)
   const domTitle = document.querySelector('#productTitle, h1.product-title')?.textContent?.trim()
-  const domBrand = document.querySelector('#bylineInfo, .brand-link, [data-brand]')?.textContent?.trim()
+  const domBrand = document
+    .querySelector('#bylineInfo, .brand-link, [data-brand]')
+    ?.textContent?.trim()
 
   const metadata: ProductMetadata = {
     ...buildCommonMeta(),
     schema_type: 'Product',
-    description: strVal(jsonLd, 'description') ?? getMeta('og:description') ?? getMeta('description'),
+    description:
+      strVal(jsonLd, 'description') ?? getMeta('og:description') ?? getMeta('description'),
     price,
     currency,
     brand:

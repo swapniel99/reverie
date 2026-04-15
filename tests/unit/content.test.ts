@@ -93,10 +93,10 @@ describe('isoDurationToSeconds (via extractVideo)', () => {
 describe('detectType', () => {
   beforeEach(() => {
     clearHead()
-    vi.stubGlobal('location', { 
-      href: 'https://example.com/item-detail', 
+    vi.stubGlobal('location', {
+      href: 'https://example.com/item-detail',
       hostname: 'example.com',
-      pathname: '/item-detail'
+      pathname: '/item-detail',
     })
   })
 
@@ -216,20 +216,20 @@ describe('detectType', () => {
   })
 
   it('returns "product" via Add to Cart button heuristic', () => {
-    vi.stubGlobal('location', { 
-      href: 'https://example.com/item', 
+    vi.stubGlobal('location', {
+      href: 'https://example.com/item',
       hostname: 'example.com',
-      pathname: '/item' 
+      pathname: '/item',
     })
     document.body.innerHTML = '<button id="add-to-cart-button">Add to Basket</button>'
     expect(detectType()).toBe('product')
   })
 
   it('returns "recipe" via keywords and headings heuristic', () => {
-    vi.stubGlobal('location', { 
-      href: 'https://example.com/recipe-item', 
+    vi.stubGlobal('location', {
+      href: 'https://example.com/recipe-item',
       hostname: 'example.com',
-      pathname: '/recipe-item' 
+      pathname: '/recipe-item',
     })
     document.body.innerHTML = `
       <h1>Beautiful Pasta Recipe</h1>
