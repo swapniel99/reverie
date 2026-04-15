@@ -386,7 +386,8 @@ export function extractVideo(): VideoResult {
 
   // YouTube video ID from the current URL — updates immediately on SPA navigation,
   // making it the ground truth for detecting stale DOM metadata.
-  const ytCurrentId = location.href.match(/[?&]v=([\w-]+)/)?.[1]
+  // Matches both youtube.com/watch?v= and youtu.be/ short URLs.
+  const ytCurrentId = location.href.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)/)?.[1]
 
   // og:url video ID — YouTube updates og: meta tags and JSON-LD together (after
   // document.title). If og:url shows a different video ID than the URL, all og: tags
@@ -428,10 +429,7 @@ export function extractVideo(): VideoResult {
   })()
   const jsonLd = isStaleJsonLd ? {} : rawJsonLd
 
-  // Try to build an embeddable URL (YouTube-specific for now)
-  let embed_url: string | undefined
-  const yt = location.href.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)/)
-  if (yt) embed_url = `https://www.youtube.com/embed/${yt[1]}`
+  const embed_url = ytCurrentId ? `https://www.youtube.com/embed/${ytCurrentId}` : undefined
 
   const durationRaw = strVal(jsonLd, 'duration')
   const duration = durationRaw ? isoDurationToSeconds(durationRaw) : undefined
@@ -462,7 +460,7 @@ export function extractVideo(): VideoResult {
     if (ytDescContainer) {
       const clone = ytDescContainer.cloneNode(true) as Element
       // Remove the views/date info row that YouTube renders at the top
-      clone.querySelector('#info, yt-formatted-string#info, [id="info"]')?.remove()
+      clone.querySelector('#info, yt-formatted-string#info')?.remove()
       // Strip UI labels that appear at the bottom
       const text = clone.textContent
         ?.replace(/\s*(Show more|Show less|Transcript|More)\s*$/gi, '')

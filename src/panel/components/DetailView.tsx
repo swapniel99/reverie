@@ -111,50 +111,50 @@ function VideoBody({ item }: { item: Item }) {
             )?.[1]
             const thumbnailSrc = ytId
               ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`
-              : meta?.og_image || undefined
-            return thumbnailSrc ? (
-              <img
-                src={thumbnailSrc}
-                alt={item.title}
-                class="w-full h-full object-cover transition-transform duration-slow group-hover:scale-105"
-                onError={(e) => {
-                  if (ytId && (e.target as HTMLImageElement).src.includes('maxresdefault')) {
-                    ;(e.target as HTMLImageElement).src = `https://img.youtube.com/vi/${ytId}/0.jpg`
-                  } else {
-                    ;(e.target as HTMLImageElement).style.display = 'none'
-                  }
-                }}
-              />
-            ) : null
-          })()}
-          <div class="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
-            <div class="w-16 h-16 bg-accent/90 text-white rounded-full flex items-center justify-center shadow-lg group-hover:bg-accent group-hover:scale-110 transition-all duration-fast">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                class="w-8 h-8 ml-1"
-              >
-                <path
-                  fill-rule="evenodd"
-                  d="M4.5 5.653c0-1.426 1.529-2.33 2.779-1.643l11.54 6.348c1.295.712 1.295 2.573 0 3.285L7.28 19.991c-1.25.687-2.779-.217-2.779-1.643V5.653z"
-                  clip-rule="evenodd"
-                />
-              </svg>
-            </div>
-          </div>
-          {(() => {
-            const hostname = (() => {
-              try {
-                return new URL(item.source_url).hostname.replace(/^www\./, '')
-              } catch {
-                return null
-              }
-            })()
+              : meta?.og_image
+            let hostname: string | null = null
+            try {
+              hostname = new URL(item.source_url).hostname.replace(/^www\./, '')
+            } catch {
+              // malformed URL — leave null
+            }
             return (
-              <div class="absolute bottom-3 right-3 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded backdrop-blur-sm">
-                {hostname ? `Watch on ${hostname} ↗` : 'Watch ↗'}
-              </div>
+              <>
+                {thumbnailSrc && (
+                  <img
+                    src={thumbnailSrc}
+                    alt={item.title}
+                    class="w-full h-full object-cover transition-transform duration-slow group-hover:scale-105"
+                    onError={(e) => {
+                      if (ytId && (e.target as HTMLImageElement).src.includes('maxresdefault')) {
+                        ;(e.target as HTMLImageElement).src =
+                          `https://img.youtube.com/vi/${ytId}/0.jpg`
+                      } else {
+                        ;(e.target as HTMLImageElement).style.display = 'none'
+                      }
+                    }}
+                  />
+                )}
+                <div class="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
+                  <div class="w-16 h-16 bg-accent/90 text-white rounded-full flex items-center justify-center shadow-lg group-hover:bg-accent group-hover:scale-110 transition-all duration-fast">
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      class="w-8 h-8 ml-1"
+                    >
+                      <path
+                        fill-rule="evenodd"
+                        d="M4.5 5.653c0-1.426 1.529-2.33 2.779-1.643l11.54 6.348c1.295.712 1.295 2.573 0 3.285L7.28 19.991c-1.25.687-2.779-.217-2.779-1.643V5.653z"
+                        clip-rule="evenodd"
+                      />
+                    </svg>
+                  </div>
+                </div>
+                <div class="absolute bottom-3 right-3 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded backdrop-blur-sm">
+                  {hostname ? `Watch on ${hostname} ↗` : 'Watch ↗'}
+                </div>
+              </>
             )
           })()}
         </a>
