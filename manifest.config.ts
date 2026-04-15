@@ -67,7 +67,10 @@ export default defineManifest({
     // wasm-unsafe-eval is required for SQLite Wasm and Transformers.js (WASM backend).
     extension_pages: [
       "script-src 'self' 'wasm-unsafe-eval'",
-      `connect-src 'self' ${HF_ORIGINS}`,
+      `connect-src 'self' ${HF_ORIGINS} https:`,
+      "img-src 'self' data: https:",
+      "frame-src 'self' https:",
+      "media-src 'self' https:",
       "object-src 'self'",
     ].join('; '),
   },
