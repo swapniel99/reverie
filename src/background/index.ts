@@ -43,9 +43,7 @@ self.addEventListener('fetch', ((event: ServiceWorkerFetchEvent) => {
   // Intercept images, videos, and frames requested by the extension origin.
   if (
     !isExtensionOrigin &&
-    (event.request.destination === 'image' ||
-      event.request.destination === 'video' ||
-      event.request.destination === 'iframe')
+    (event.request.destination === 'image' || event.request.destination === 'video')
   ) {
     event.respondWith(
       fetch(event.request)

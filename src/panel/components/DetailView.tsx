@@ -101,6 +101,8 @@ function VideoBody({ item }: { item: Item }) {
       {meta?.embed_url ? (
         <iframe
           src={meta.embed_url}
+          // @ts-expect-error - credentialless is a valid attribute but not yet in Preact types
+          credentialless
           class="w-full rounded"
           style="aspect-ratio:16/9"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
