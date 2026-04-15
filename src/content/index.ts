@@ -446,8 +446,17 @@ export function extractVideo(): VideoResult {
           .filter(Boolean)
       : undefined
 
+  // Guard og:description with the same staleness check as og:title — YouTube updates
+  // og:description and JSON-LD together, so if og:url shows the previous video ID,
+  // og:description is also stale and must be skipped.
+  // When og: tags are stale, fall back to the rendered description text in the DOM,
+  // which YouTube updates immediately on SPA navigation.
   const description =
-    strVal(jsonLd, 'description') ?? getMeta('og:description') ?? getMeta('description')
+    strVal(jsonLd, 'description') ??
+    (!isStaleByOgUrl
+      ? (getMeta('og:description') ?? getMeta('description'))
+      : document.querySelector('#description-inner, ytd-expander #content')?.textContent?.trim() ||
+        undefined)
 
   const metadata: VideoMetadata = {
     ...buildCommonMeta(),

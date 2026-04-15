@@ -464,6 +464,30 @@ describe('extractVideo SPA staleness guard', () => {
     expect(result.metadata.description).toBeUndefined()
   })
 
+  it('falls back to DOM #description-inner text when og: tags are stale', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video - YouTube'
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title That Is Long Enough',
+      description: 'Old description from JSON-LD',
+    })
+    setMeta('og:url', 'https://www.youtube.com/watch?v=oldVideoId')
+    setMeta('og:description', 'Old description from og:description')
+    // Simulate YouTube DOM already showing the new description
+    const descEl = document.createElement('div')
+    descEl.id = 'description-inner'
+    descEl.textContent = 'Fresh description from the DOM'
+    document.body.appendChild(descEl)
+    const result = extractVideo()
+    expect(result.metadata.description).toBe('Fresh description from the DOM')
+    descEl.remove()
+  })
+
   it('uses og:title when JSON-LD is stale but og:url matches current video', () => {
     vi.stubGlobal('location', {
       href: 'https://www.youtube.com/watch?v=newVideoId',
@@ -483,6 +507,25 @@ describe('extractVideo SPA staleness guard', () => {
     const result = extractVideo()
     // JSON-LD stale (Strategy 1a), but og:url is fresh → og:title is safe to use
     expect(result.title).toBe('New Video Title')
+  })
+
+  it('skips stale og:description when og:url shows old video ID (no JSON-LD description)', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video - YouTube'
+    // JSON-LD has no description; og:description is present but stale (og:url shows old ID)
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title That Is Long Enough',
+    })
+    setMeta('og:url', 'https://www.youtube.com/watch?v=oldVideoId')
+    setMeta('og:description', 'Description from the previous video')
+    const result = extractVideo()
+    // isStaleByOgUrl → og:description must be skipped
+    expect(result.metadata.description).toBeUndefined()
   })
 
   it('skips stale og:title and uses document.title when og:url also shows old video ID', () => {

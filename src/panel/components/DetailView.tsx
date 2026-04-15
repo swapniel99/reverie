@@ -107,7 +107,7 @@ function VideoBody({ item }: { item: Item }) {
         >
           {(() => {
             const ytId = item.source_url.match(
-              /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/
+              /(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?/\s]{11})/
             )?.[1]
             return (
               <img
