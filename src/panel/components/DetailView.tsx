@@ -109,22 +109,23 @@ function VideoBody({ item }: { item: Item }) {
             const ytId = item.source_url.match(
               /(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?/\s]{11})/
             )?.[1]
-            return (
+            const thumbnailSrc = ytId
+              ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`
+              : meta?.og_image || undefined
+            return thumbnailSrc ? (
               <img
-                src={
-                  ytId
-                    ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`
-                    : '/assets/video-placeholder.png'
-                }
+                src={thumbnailSrc}
                 alt={item.title}
                 class="w-full h-full object-cover transition-transform duration-slow group-hover:scale-105"
                 onError={(e) => {
                   if (ytId && (e.target as HTMLImageElement).src.includes('maxresdefault')) {
                     ;(e.target as HTMLImageElement).src = `https://img.youtube.com/vi/${ytId}/0.jpg`
+                  } else {
+                    ;(e.target as HTMLImageElement).style.display = 'none'
                   }
                 }}
               />
-            )
+            ) : null
           })()}
           <div class="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
             <div class="w-16 h-16 bg-accent/90 text-white rounded-full flex items-center justify-center shadow-lg group-hover:bg-accent group-hover:scale-110 transition-all duration-fast">
@@ -142,9 +143,20 @@ function VideoBody({ item }: { item: Item }) {
               </svg>
             </div>
           </div>
-          <div class="absolute bottom-3 right-3 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded backdrop-blur-sm">
-            Watch on YouTube ↗
-          </div>
+          {(() => {
+            const hostname = (() => {
+              try {
+                return new URL(item.source_url).hostname.replace(/^www\./, '')
+              } catch {
+                return null
+              }
+            })()
+            return (
+              <div class="absolute bottom-3 right-3 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded backdrop-blur-sm">
+                {hostname ? `Watch on ${hostname} ↗` : 'Watch ↗'}
+              </div>
+            )
+          })()}
         </a>
       ) : (
         <div class="w-full aspect-video bg-bg-secondary rounded flex items-center justify-center text-text-tertiary text-xs italic">
