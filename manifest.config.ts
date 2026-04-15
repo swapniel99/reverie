@@ -61,6 +61,8 @@ export default defineManifest({
     'activeTab',
   ],
 
+  host_permissions: ['<all_urls>'],
+
   content_security_policy: {
     // wasm-unsafe-eval is required for SQLite Wasm and Transformers.js (WASM backend).
     extension_pages: [

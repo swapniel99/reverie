@@ -19,19 +19,53 @@ interface ServiceWorkerFetchEvent extends Event {
 }
 
 self.addEventListener('fetch', ((event: ServiceWorkerFetchEvent) => {
-  if (!event.request.url.includes('/offscreen/')) return
-  event.respondWith(
-    fetch(event.request).then((response) => {
-      const headers = new Headers(response.headers)
-      headers.set('Cross-Origin-Opener-Policy', 'same-origin')
-      headers.set('Cross-Origin-Embedder-Policy', 'require-corp')
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
+  const url = new URL(event.request.url)
+  const isExtensionOrigin = url.origin === location.origin
+
+  // 1. Offscreen document headers (COOP/COEP for SQLite/OPFS)
+  if (isExtensionOrigin && url.pathname.includes('/offscreen/')) {
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        const headers = new Headers(response.headers)
+        headers.set('Cross-Origin-Opener-Policy', 'same-origin')
+        headers.set('Cross-Origin-Embedder-Policy', 'require-corp')
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        })
       })
-    })
-  )
+    )
+    return
+  }
+
+  // 2. Cross-origin subresource proxy (bypass COEP/CORP for side panel)
+  // Intercept images, videos, and frames requested by the extension origin.
+  if (
+    !isExtensionOrigin &&
+    (event.request.destination === 'image' ||
+      event.request.destination === 'video' ||
+      event.request.destination === 'iframe')
+  ) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          // Inject CORP header so the cross-origin isolated side panel can load it.
+          const headers = new Headers(response.headers)
+          headers.set('Cross-Origin-Resource-Policy', 'cross-origin')
+          return new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers,
+          })
+        })
+        .catch((err) => {
+          console.error('[Reverie] SW Proxy failed:', url.href, err)
+          // Fallback to original fetch if proxying fails
+          return fetch(event.request)
+        })
+    )
+  }
 }) as EventListener)
 
 // ─── Offscreen document ───────────────────────────────────────────────────────
