@@ -157,44 +157,78 @@ function isoDurationToSeconds(iso: string): number | undefined {
  *
  * CLIP zero-shot classification (tiebreaker) is deferred to M5.
  */
+/**
+ * Determines the item type using a layered priority strategy:
+ *   1. Explicit Metadata (JSON-LD, OpenGraph, Twitter Cards)
+ *   2. Domain-specific heuristics (e-commerce, video hosts)
+ *   3. Substrate heuristics (presence of <video> tags, Readability score)
+ */
 export function detectType(): ItemType {
-  // 1. schema.org @type
   const jsonLd = getJsonLd()
-  for (const obj of jsonLd) {
-    const type = obj['@type']
-    const types = Array.isArray(type) ? type : [type]
-    if (types.includes('Article') || types.includes('BlogPosting') || types.includes('NewsArticle'))
-      return 'article'
-    if (types.includes('Product')) return 'product'
-    if (types.includes('Recipe')) return 'recipe'
-    if (types.includes('VideoObject')) return 'video'
+  const allJsonLdTypes = jsonLd.flatMap((obj) => {
+    const t = obj["@type"]
+    return Array.isArray(t) ? t : [t]
+  })
+
+  const ogType = getMeta("og:type")
+  const twitterCard = getMeta("twitter:card")
+  const domain = location.hostname
+
+  // 1. RECIPE (High specificity)
+  if (allJsonLdTypes.includes("Recipe") || ogType === "recipe") {
+    return "recipe"
   }
 
-  // 2. OpenGraph og:type
-  const ogType = getMeta('og:type')
-  if (ogType) {
-    if (ogType === 'article' || ogType === 'blog' || ogType === 'news.story') return 'article'
-    if (ogType === 'video' || ogType === 'video.other' || ogType === 'video.movie') return 'video'
-    if (ogType === 'product') return 'product'
+  // 2. PRODUCT (High specificity)
+  if (
+    allJsonLdTypes.includes("Product") ||
+    ogType === "product" ||
+    twitterCard === "product" ||
+    domain.includes("amazon.") ||
+    domain.includes("ebay.") ||
+    domain.includes("flipkart.")
+  ) {
+    return "product"
   }
 
-  // 3. Heuristics
-  if (document.querySelector('video, [itemtype*="VideoObject"]')) return 'video'
+  // 3. VIDEO
+  const videoHosts = ["youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "twitch.tv"]
+  if (
+    allJsonLdTypes.includes("VideoObject") ||
+    (ogType && (ogType === "video" || ogType.startsWith("video."))) ||
+    videoHosts.some((h) => domain.includes(h))
+  ) {
+    return "video"
+  }
 
-  const videoHosts = ['youtube.com', 'youtu.be', 'vimeo.com', 'dailymotion.com', 'twitch.tv']
-  if (videoHosts.some((h) => location.hostname.includes(h))) return 'video'
+  // 4. ARTICLE
+  const articleTypes = ["Article", "BlogPosting", "NewsArticle"]
+  if (
+    allJsonLdTypes.some((t) => typeof t === "string" && articleTypes.includes(t)) ||
+    (ogType && ["article", "blog", "news.story"].includes(ogType))
+  ) {
+    return "article"
+  }
 
-  // Readability score heuristic: if the page is article-like, treat it as article
+  // 5. HEURISTICS (Fallbacks)
+  // Check for video tags, but only if we haven't identified it as a product/recipe above
+  if (document.querySelector("video, [itemtype*=\"VideoObject\"]")) {
+    return "video"
+  }
+
+  // Readability score heuristic
   try {
     const cloned = document.cloneNode(true) as Document
     const reader = new Readability(cloned)
     const article = reader.parse()
-    if (article && (article.textContent?.length ?? 0) > 500) return 'article'
+    if (article && (article.textContent?.length ?? 0) > 500) {
+      return "article"
+    }
   } catch {
-    // Readability can throw on malformed DOM — fall through
+    // Readability failed
   }
 
-  return 'article' // safest default for general web pages
+  return "article" // Safe default
 }
 
 // ─── Extraction helpers ───────────────────────────────────────────────────────
@@ -331,15 +365,38 @@ export function extractProduct(): ProductResult {
   const jsonLd = findJsonLdByType('Product') ?? {}
   const offer = (jsonLd['offers'] as Record<string, unknown> | undefined) ?? {}
 
+  // Fallbacks for Price/Currency (e.g. Amazon, Twitter cards)
+  let price = numVal(offer, 'price')
+  if (price === undefined) {
+    const metaPrice = getMeta('product:price:amount') || getMeta('twitter:data1')
+    if (metaPrice) {
+      // Strip currency symbols/commas for parseFloat
+      const normalized = metaPrice.replace(/[^\d.]/g, '')
+      price = parseFloat(normalized)
+      if (isNaN(price)) price = undefined
+    }
+  }
+
+  let currency = strVal(offer, 'priceCurrency')
+  if (!currency) {
+    currency = getMeta('product:price:currency') || getMeta('og:price:currency')
+  }
+
+  // DOM Fallbacks (Amazon, etc.)
+  const domTitle = document.querySelector('#productTitle, h1.product-title')?.textContent?.trim()
+  const domBrand = document.querySelector('#bylineInfo, .brand-link, [data-brand]')?.textContent?.trim()
+
   const metadata: ProductMetadata = {
     ...buildCommonMeta(),
     schema_type: 'Product',
-    description: strVal(jsonLd, 'description') ?? getMeta('og:description'),
-    price: numVal(offer, 'price'),
-    currency: strVal(offer, 'priceCurrency'),
+    description: strVal(jsonLd, 'description') ?? getMeta('og:description') ?? getMeta('description'),
+    price,
+    currency,
     brand:
-      strVal((jsonLd['brand'] as Record<string, unknown>) ?? {}, 'name') ?? strVal(jsonLd, 'brand'),
-    availability: strVal(offer, 'availability'),
+      strVal((jsonLd['brand'] as Record<string, unknown>) ?? {}, 'name') ??
+      strVal(jsonLd, 'brand') ??
+      (domBrand || undefined),
+    availability: strVal(offer, 'availability') ?? getMeta('product:availability'),
     rating: numVal((jsonLd['aggregateRating'] as Record<string, unknown>) ?? {}, 'ratingValue'),
     review_count: numVal(
       (jsonLd['aggregateRating'] as Record<string, unknown>) ?? {},
@@ -349,7 +406,7 @@ export function extractProduct(): ProductResult {
 
   return {
     item_type: 'product',
-    title: resolveTitle(strVal(jsonLd, 'name')),
+    title: resolveTitle(domTitle || strVal(jsonLd, 'name')),
     source_url: location.href,
     plain_text: [metadata.description, metadata.brand].filter(Boolean).join(' — '),
     metadata,
