@@ -196,6 +196,20 @@ function isListingPage(): boolean {
   if (domain.includes('amazon.') && (lowHref.includes('/s?') || lowHref.includes('/b?')))
     return true
 
+  // YouTube listing pages (hashtag feeds, channel pages, playlists, search)
+  if (
+    domain.includes('youtube.com') &&
+    (lp.startsWith('/hashtag/') ||
+      lp.startsWith('/channel/') ||
+      lp.startsWith('/@') ||
+      lp.startsWith('/c/') ||
+      lp.startsWith('/playlist') ||
+      lp.startsWith('/results') ||
+      lp === '/feed' ||
+      lp.startsWith('/feed/'))
+  )
+    return true
+
   return false
 }
 
@@ -281,14 +295,13 @@ export function detectType(): ItemType {
     }
   }
 
-  // 3. VIDEO (Specific paths or VideoObject JSON-LD)
+  // 3. VIDEO (Specific paths or VideoObject JSON-LD — never on listing pages)
   if (
-    allJsonLdTypes.includes('VideoObject') ||
-    (ogType && (ogType === 'video' || ogType.startsWith('video.'))) ||
-    isVideoPath
+    !isListing &&
+    (allJsonLdTypes.includes('VideoObject') ||
+      (ogType && (ogType === 'video' || ogType.startsWith('video.'))) ||
+      isVideoPath)
   ) {
-    // Even on listings, if it's a specific VideoObject (like a featured video) we might want it,
-    // but the isVideoPath check is the primary anchor for YouTube-like sites.
     return 'video'
   }
 

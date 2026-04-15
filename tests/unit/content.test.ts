@@ -146,6 +146,35 @@ describe('detectType', () => {
     expect(detectType()).toBe('video')
   })
 
+  it('returns "article" for youtube.com hashtag feed even with VideoObject JSON-LD', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/hashtag/bollywoodlovesongs',
+      hostname: 'www.youtube.com',
+      pathname: '/hashtag/bollywoodlovesongs',
+    })
+    // Hashtag pages embed VideoObject cards in JSON-LD but are listings, not single videos
+    setJsonLd({ '@type': 'VideoObject', name: 'Some Video' })
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "article" for youtube.com channel page', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/@SomeChannel',
+      hostname: 'www.youtube.com',
+      pathname: '/@SomeChannel',
+    })
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "article" for youtube.com playlist', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/playlist?list=PLxxx',
+      hostname: 'www.youtube.com',
+      pathname: '/playlist',
+    })
+    expect(detectType()).toBe('article')
+  })
+
   it('returns "article" for youtube.com homepage even with preview <video> tag', () => {
     vi.stubGlobal('location', {
       href: 'https://www.youtube.com/',
