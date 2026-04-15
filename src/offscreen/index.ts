@@ -7,7 +7,7 @@
 
 import type { Envelope } from '../shared/envelope'
 import { DatabaseClient, Repository } from './db'
-import type { InsertItem } from './db'
+import type { InsertItem, ListItemOptions } from './db'
 
 // ─── Database initialisation ──────────────────────────────────────────────────
 
@@ -140,6 +140,56 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
       await dbReady
       await repo.clearAll()
       return { id: message.id, kind: 'db.items.clear.response', payload: null }
+    }
+
+    // ── M4 — Grid, pin, tags, focus ─────────────────────────────────────────
+
+    case 'db.items.list': {
+      await dbReady
+      const opts = (message.payload ?? {}) as ListItemOptions
+      const items = await repo.listItems(opts)
+      return { id: message.id, kind: 'db.items.list.response', payload: items }
+    }
+
+    case 'db.items.listPinned': {
+      await dbReady
+      const items = await repo.listPinnedItems()
+      return { id: message.id, kind: 'db.items.listPinned.response', payload: items }
+    }
+
+    case 'db.items.setPinned': {
+      await dbReady
+      const { id: itemId, pinned } = message.payload as { id: number; pinned: boolean }
+      await repo.setPinned(itemId, pinned)
+      return { id: message.id, kind: 'db.items.setPinned.response', payload: null }
+    }
+
+    case 'db.items.addTag': {
+      await dbReady
+      const { itemId, tagName } = message.payload as { itemId: number; tagName: string }
+      await repo.addItemTag(itemId, tagName)
+      return { id: message.id, kind: 'db.items.addTag.response', payload: null }
+    }
+
+    case 'db.items.removeTag': {
+      await dbReady
+      const { itemId, tagName } = message.payload as { itemId: number; tagName: string }
+      await repo.removeItemTag(itemId, tagName)
+      return { id: message.id, kind: 'db.items.removeTag.response', payload: null }
+    }
+
+    case 'db.items.updatePlainText': {
+      await dbReady
+      const { id: itemId, text } = message.payload as { id: number; text: string }
+      await repo.updatePlainText(itemId, text)
+      return { id: message.id, kind: 'db.items.updatePlainText.response', payload: null }
+    }
+
+    case 'db.items.getTags': {
+      await dbReady
+      const { id: itemId } = message.payload as { id: number }
+      const tags = await repo.getItemTags(itemId)
+      return { id: message.id, kind: 'db.items.getTags.response', payload: tags }
     }
 
     default:

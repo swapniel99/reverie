@@ -30,7 +30,9 @@ pnpm test tests/unit/port.test.ts
 pnpm test:e2e --grep "test name"
 ```
 
-> M0, M1, M2, and M3 are complete. All commands above are available.
+> M0–M3 are complete. All commands above are available.
+
+**E2E prerequisite:** `pnpm test:e2e` runs against `dist/` — always run `pnpm build` first. Playwright uses `headless: false`; on Linux CI wrap with `xvfb-run`.
 
 **Dev workflow:** `pnpm dev` runs `vite build --watch` — there is no dev server. Load `dist/` as an unpacked extension in `chrome://extensions`, then reload the extension after each build cycle.
 
@@ -281,11 +283,18 @@ Reverie uses **`jinaai/jina-clip-v1`** via Transformers.js, producing 512-dim em
 
 See `docs/PLAN.md` for the full milestone breakdown. Milestones are ordered by dependency:
 
-```
-M0 Toolchain → M1 Messaging → M2 Storage → M3 Capture (Phase 1) →
-M4 Side Panel Shell → M5 ML Runtime → M6 Phase 2 Indexing →
-M7 Search → M8 Portability → M9 Release Candidate
-```
+| Milestone | Description | Status |
+| :--- | :--- | :--- |
+| M0 | Toolchain & repo scaffolding | ✅ Done |
+| M1 | Messaging skeleton | ✅ Done |
+| M2 | Storage layer (SQLite + OPFS) | ✅ Done |
+| M3 | Capture pipeline Phase 1 | ✅ Done |
+| M4 | Side panel shell UI | ✅ Done |
+| M5 | ML runtime + CLIP | 🔲 Next |
+| M6 | Phase 2 indexing + job queue | 🔲 |
+| M7 | Hybrid search | 🔲 |
+| M8 | Portability + backup | 🔲 |
+| M9 | Performance gates + RC | 🔲 |
 
 Each milestone has **Exit criteria** — if they can't be checked off, the milestone isn't done.
 

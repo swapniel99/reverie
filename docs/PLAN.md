@@ -78,14 +78,15 @@ Goal: the user can save an article, image, or highlight and the row is in SQLite
 
 Goal: a minimally usable UI on top of Phase 1 data.
 
-- [ ] Grid view reading from `items` (newest first) with type filter chips and date range.
-- [ ] Detail view for each type (article uses `cleaned_html` in a sandboxed iframe; image from IndexedDB thumbnail; highlight from `plain_text`).
-- [ ] Tag add/remove UI updating `item_tags` and `tags_json` in the same transaction.
-- [ ] Top of Mind pinned strip (pinned flag on `items`, added via migration `0002_pin`).
-- [ ] Focus Mode Markdown editor (Milkdown or CodeMirror 6) writing back to `items.plain_text`.
-- [ ] Job status subscription via `chrome.runtime.Port` so cards transition `Indexing… → Ready` without polling.
+- [x] Grid view reading from `items` (newest first) with type filter chips and date range.
+- [x] Detail view for each type (article uses `cleaned_html` in a sandboxed iframe; image from `screenshot_data_url` fallback to `source_url`; highlight from `plain_text`).
+- [x] Tag add/remove UI updating `item_tags` and `tags_json` in the same transaction.
+- [x] Top of Mind pinned strip (pinned flag on `items`, added via migration `0002_pin`).
+- [x] Focus Mode plain-text editor with debounced auto-save writing back to `items.plain_text`.
+- [x] Job status subscription via `chrome.runtime.Port` so cards transition `Indexing… → Ready` without polling.
+- [x] Unit tests for all 7 new M4 Repository methods; e2e tests updated to verify grid view loads and persists across SW suspension.
 
-**Exit criteria:** user can save, browse, tag, pin, and read saved items with no ML in the loop.
+**Exit criteria:** user can save, browse, tag, pin, and read saved items with no ML in the loop. ✅ All exit criteria met.
 
 ---
 

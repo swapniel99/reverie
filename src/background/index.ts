@@ -171,13 +171,13 @@ async function requestExtraction(
   })
 }
 
-/** Shape pushed over the 'job-status' port after every Phase 1 save. */
+/** Shape pushed over the 'job-status' port after every Phase 1 save (and later M6 transitions). */
 type JobStatusPayload = {
   itemId: number
   jobId: number
   title: string
   item_type: string
-  status: 'pending_embedding'
+  status: 'pending_embedding' | 'indexed' | 'failed'
 }
 
 /**
@@ -403,6 +403,14 @@ const OFFSCREEN_KINDS = new Set([
   'db.jobs.complete',
   'db.jobs.fail',
   'db.items.clear',
+  // M4 — grid, pin, tags, focus
+  'db.items.list',
+  'db.items.listPinned',
+  'db.items.setPinned',
+  'db.items.addTag',
+  'db.items.removeTag',
+  'db.items.updatePlainText',
+  'db.items.getTags',
 ])
 
 chrome.runtime.onMessage.addListener((message: Envelope, sender, sendResponse) => {

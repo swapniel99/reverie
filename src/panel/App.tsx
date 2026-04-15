@@ -1,190 +1,101 @@
 import { useEffect, useState } from 'preact/hooks'
 import { sendMessage } from '../shared/messaging'
 import { StreamPort } from '../shared/port'
-import type { Item, ItemType } from '../offscreen/db'
+import type { GridItem, ItemType } from '../offscreen/db'
+import { GridView } from './components/GridView'
+import { DetailView } from './components/DetailView'
+import { FocusMode } from './components/FocusMode'
+import { DebugPanel } from './components/DebugPanel'
+import type { Filters } from './components/GridView'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type PendingCard = {
-  itemId: number
-  jobId: number
-  title: string
-  item_type: ItemType
-}
+type View =
+  | { kind: 'grid' }
+  | { kind: 'detail'; itemId: number }
+  | { kind: 'focus'; itemId: number }
 
 type JobStatusPayload = {
   itemId: number
   jobId: number
   title: string
   item_type: ItemType
-  status: 'pending_embedding'
+  status: 'pending_embedding' | 'indexed' | 'failed'
 }
 
-// ─── Item type badge colours ──────────────────────────────────────────────────
-
-const TYPE_LABEL: Record<ItemType, string> = {
-  article: 'Article',
-  image: 'Image',
-  video: 'Video',
-  product: 'Product',
-  recipe: 'Recipe',
-  highlight: 'Highlight',
-}
+// ─── App ──────────────────────────────────────────────────────────────────────
 
 export function App() {
-  // ── Ping test (M1) ──────────────────────────────────────────────────────────
-  const [pingResult, setPingResult] = useState<string | null>(null)
-  const [pinging, setPinging] = useState(false)
+  const [view, setView] = useState<View>({ kind: 'grid' })
+  const [items, setItems] = useState<GridItem[]>([])
+  const [pinnedItems, setPinnedItems] = useState<GridItem[]>([])
+  const [filters, setFilters] = useState<Filters>({ item_type: null, datePreset: 'all' })
+  const [loading, setLoading] = useState(true)
 
-  async function handlePing() {
-    setPinging(true)
-    setPingResult(null)
+  // ── Data loading ───────────────────────────────────────────────────────────
+
+  async function loadItems() {
     try {
-      const response = await sendMessage('ping', null)
-      setPingResult(response.kind) // 'pong'
+      const res = await sendMessage<GridItem[], null>('db.items.list', null)
+      setItems(res.payload as GridItem[])
     } catch (err) {
-      setPingResult(`Error: ${(err as Error).message}`)
-    } finally {
-      setPinging(false)
+      console.error('[Panel] Failed to load items:', err)
     }
   }
 
-  // ── DB round-trip test (M2) ─────────────────────────────────────────────────
-  const [insertedId, setInsertedId] = useState<number | null>(null)
-  const [fetchedItem, setFetchedItem] = useState<Item | null>(null)
-  const [dbStatus, setDbStatus] = useState<string | null>(null)
-  const [dbBusy, setDbBusy] = useState(false)
-
-  async function handleInsert() {
-    setDbBusy(true)
-    setDbStatus(null)
-    setFetchedItem(null)
+  async function loadPinned() {
     try {
-      const res = await sendMessage<{ id: number }, object>('db.items.insert', {
-        title: 'Test Article',
-        item_type: 'article',
-        source_url: 'https://example.com',
-        plain_text: 'Hello from M2!',
-      })
-      const id = (res.payload as { id: number }).id
-      setInsertedId(id)
-      setDbStatus(`Inserted row id=${id}`)
+      const res = await sendMessage<GridItem[], null>('db.items.listPinned', null)
+      setPinnedItems(res.payload as GridItem[])
     } catch (err) {
-      setDbStatus(`Insert error: ${(err as Error).message}`)
-    } finally {
-      setDbBusy(false)
+      console.error('[Panel] Failed to load pinned items:', err)
     }
   }
 
-  async function handleFetch() {
-    if (insertedId === null) return
-    setDbBusy(true)
-    setDbStatus(null)
-    try {
-      const res = await sendMessage<Item | null, { id: number }>('db.items.get', {
-        id: insertedId,
-      })
-      const item = res.payload as Item | null
-      setFetchedItem(item)
-      setDbStatus(item ? `Fetched: "${item.title}"` : 'Not found')
-    } catch (err) {
-      setDbStatus(`Fetch error: ${(err as Error).message}`)
-    } finally {
-      setDbBusy(false)
-    }
-  }
-
-  // ── M3 — Capture pipeline: pending cards ─────────────────────────────────────
-  const [pendingCards, setPendingCards] = useState<PendingCard[]>([])
-  const [debugInfo, setDebugInfo] = useState<string>('')
-
-  // Fetch and refresh the pending items list from the database.
-  async function refreshPendingItems() {
-    try {
-      const res = await sendMessage<{ id: number; title: string; item_type: ItemType }[], null>(
-        'db.items.listPending',
-        null
-      )
-      const items = res.payload as { id: number; title: string; item_type: ItemType }[]
-      setDebugInfo(`Fetched ${items.length} pending items`)
-      setPendingCards(
-        items.map((item) => ({
-          itemId: item.id,
-          jobId: 0,
-          title: item.title,
-          item_type: item.item_type,
-        }))
-      )
-    } catch (err) {
-      console.error('[Panel] listPending failed:', err)
-      setDebugInfo(`Error fetching pending: ${(err as Error).message}`)
-    }
-  }
-
-  async function handleTestPhase1() {
-    setDbBusy(true)
-    setDbStatus(null)
-    try {
-      const res = await sendMessage<{ itemId: number; jobId: number }, object>('db.phase1.save', {
-        title: 'Test Phase 1 Save',
-        item_type: 'article',
-        source_url: 'https://example.com',
-        plain_text: 'Test pending item',
-      })
-      const { itemId, jobId } = res.payload as { itemId: number; jobId: number }
-      setDbStatus(`Phase 1 saved: itemId=${itemId}, jobId=${jobId}`)
-      console.log('[Panel] Phase 1 test result:', { itemId, jobId })
-      // Refresh the pending items list to show the newly saved item
-      await refreshPendingItems()
-    } catch (err) {
-      setDbStatus(`Phase 1 error: ${(err as Error).message}`)
-      console.error('[Panel] Phase 1 failed:', err)
-    } finally {
-      setDbBusy(false)
-    }
-  }
-
-  async function handleClearAll() {
-    if (!confirm('Are you sure you want to wipe all items? This cannot be undone.')) return
-    setDbBusy(true)
-    setDbStatus(null)
-    try {
-      await sendMessage('db.items.clear', null)
-      setDbStatus('Database wiped.')
-      setInsertedId(null)
-      setFetchedItem(null)
-      await refreshPendingItems()
-    } catch (err) {
-      setDbStatus(`Clear error: ${(err as Error).message}`)
-    } finally {
-      setDbBusy(false)
-    }
+  async function refreshAll() {
+    await Promise.all([loadItems(), loadPinned()])
   }
 
   useEffect(() => {
-    console.log('[Panel] M3 effect mounted')
-    // On mount: fetch items already pending (saved before the panel opened).
-    refreshPendingItems()
+    setLoading(true)
+    refreshAll().finally(() => setLoading(false))
 
-    // Real-time: new saves while the panel is open.
+    // Real-time job status updates via the 'job-status' port
     const statusPort = new StreamPort('job-status')
     statusPort.onMessage<JobStatusPayload>((msg) => {
       if (msg.kind !== 'job.status') return
-      console.log('[Panel] job.status received:', msg.payload)
-      setDebugInfo(`New job.status: ${msg.payload.title}`)
-      const { itemId, jobId, title, item_type } = msg.payload
-      setPendingCards((prev) => {
-        if (prev.some((c) => c.itemId === itemId)) return prev
-        return [{ itemId, jobId, title, item_type }, ...prev]
-      })
+      const { itemId, status, title, item_type } = msg.payload
+
+      if (status === 'pending_embedding') {
+        // New save just landed — prepend a stub card so it appears immediately
+        setItems((prev) => {
+          if (prev.some((i) => i.id === itemId)) return prev
+          const stub: GridItem = {
+            id: itemId,
+            title,
+            item_type,
+            status: 'pending_embedding',
+            source_url: null,
+            thumbnail_blob_id: null,
+            tags_json: null,
+            created_at: Date.now(),
+            metadata_json: null,
+            pinned: 0,
+          }
+          return [stub, ...prev]
+        })
+      } else {
+        // indexed or failed — update status in-place
+        setItems((prev) => prev.map((i) => (i.id === itemId ? { ...i, status } : i)))
+      }
     })
 
-    // Debug errors from the background service worker
+    // Log background errors to console (not displayed in UI)
     const debugPort = new StreamPort('debug')
     debugPort.onMessage<{ message: string }>((msg) => {
-      if (msg.kind !== 'debug.error') return
-      console.error('[Panel] debug.error:', msg.payload.message)
-      setDebugInfo(`❌ ${msg.payload.message}`)
+      if (msg.kind === 'debug.error') {
+        console.error('[Panel] debug.error:', msg.payload.message)
+      }
     })
 
     return () => {
@@ -193,120 +104,101 @@ export function App() {
     }
   }, [])
 
+  // ── Pin / unpin ────────────────────────────────────────────────────────────
+
+  async function handlePin(itemId: number, currentlyPinned: boolean) {
+    const newPinned = !currentlyPinned
+    try {
+      await sendMessage('db.items.setPinned', { id: itemId, pinned: newPinned })
+      setItems((prev) =>
+        prev.map((i) => (i.id === itemId ? { ...i, pinned: newPinned ? 1 : 0 } : i))
+      )
+      // Refresh pinned strip
+      await loadPinned()
+    } catch (err) {
+      console.error('[Panel] pin failed:', err)
+    }
+  }
+
+  // Called by DetailView when pin state changes from within the detail panel
+  function handlePinChange(itemId: number, pinned: boolean) {
+    setItems((prev) => prev.map((i) => (i.id === itemId ? { ...i, pinned: pinned ? 1 : 0 } : i)))
+    void loadPinned()
+  }
+
+  // Called by DetailView when tags change
+  function handleTagsChange(itemId: number, newTags: string[]) {
+    setItems((prev) =>
+      prev.map((i) => (i.id === itemId ? { ...i, tags_json: JSON.stringify(newTags) } : i))
+    )
+  }
+
+  // Called by FocusMode when plain_text is saved
+  function handleFocusSaved(itemId: number, newText: string) {
+    // The grid card doesn't display plain_text so no grid update needed,
+    // but keep for future use (e.g. search results showing excerpts in M7)
+    console.log('[Panel] Focus Mode saved item', itemId, 'text length:', newText.length)
+  }
+
+  // ── Navigation ─────────────────────────────────────────────────────────────
+
+  function goToGrid() {
+    setView({ kind: 'grid' })
+  }
+
+  function goToDetail(itemId: number) {
+    setView({ kind: 'detail', itemId })
+  }
+
+  function goToFocus(itemId: number) {
+    setView({ kind: 'focus', itemId })
+  }
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+
   return (
-    <div class="p-4 space-y-6">
-      <div>
-        <h1 class="text-xl font-semibold tracking-tight">Reverie</h1>
-        <p class="mt-1 text-sm text-text-secondary">Your saved items will appear here.</p>
+    <div class="flex flex-col h-screen bg-bg overflow-hidden">
+      {/* Header — always visible */}
+      <header class="flex items-center justify-between px-4 h-12 border-b border-border shrink-0 bg-bg">
+        <button
+          onClick={goToGrid}
+          class="font-semibold text-text-primary hover:text-accent transition-colors duration-fast ease-smooth"
+        >
+          Reverie
+        </button>
+        <DebugPanel onCleared={() => void refreshAll()} />
+      </header>
+
+      {/* View switcher */}
+      <div class="flex-1 overflow-hidden">
+        {view.kind === 'grid' && (
+          <GridView
+            items={items}
+            pinnedItems={pinnedItems}
+            filters={filters}
+            loading={loading}
+            onFiltersChange={setFilters}
+            onOpenDetail={goToDetail}
+            onPin={handlePin}
+          />
+        )}
+        {view.kind === 'detail' && (
+          <DetailView
+            itemId={view.itemId}
+            onBack={goToGrid}
+            onOpenFocus={goToFocus}
+            onPinChange={handlePinChange}
+            onTagsChange={handleTagsChange}
+          />
+        )}
+        {view.kind === 'focus' && (
+          <FocusMode
+            itemId={view.itemId}
+            onBack={() => goToDetail(view.itemId)}
+            onSaved={handleFocusSaved}
+          />
+        )}
       </div>
-
-      {/* Debug info (temporary) */}
-      {debugInfo && (
-        <div class="bg-surface-raised rounded p-2 text-xs text-text-secondary border border-border">
-          {debugInfo}
-        </div>
-      )}
-
-      {/* M3 — Pending capture cards */}
-      {pendingCards.length > 0 && (
-        <section class="space-y-2">
-          <p class="text-xs font-medium text-text-tertiary uppercase tracking-wide">
-            M3 — Captured items
-          </p>
-          <ul class="space-y-2">
-            {pendingCards.map((card) => (
-              <li
-                key={card.itemId}
-                class="flex items-start gap-3 rounded-lg border border-border bg-surface p-3 animate-fade-in"
-              >
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-sm font-medium text-text-primary">{card.title}</p>
-                  <p class="mt-0.5 text-xs text-text-tertiary">{TYPE_LABEL[card.item_type]}</p>
-                </div>
-                <span class="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">
-                  Indexing…
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {/* M1 ping test */}
-      <section class="space-y-2">
-        <p class="text-xs font-medium text-text-tertiary uppercase tracking-wide">M1 — Messaging</p>
-        <div class="flex items-center gap-3">
-          <button
-            onClick={handlePing}
-            disabled={pinging}
-            class="rounded bg-accent px-3 py-1.5 text-sm text-accent-fg hover:bg-accent-hover disabled:opacity-50 transition-colors duration-fast ease-smooth"
-          >
-            {pinging ? 'Pinging…' : 'Ping Offscreen'}
-          </button>
-          {pingResult !== null && (
-            <span class="text-sm text-text-primary animate-fade-in" data-testid="ping-result">
-              {pingResult}
-            </span>
-          )}
-        </div>
-      </section>
-
-      {/* M2 DB round-trip test */}
-      <section class="space-y-2">
-        <p class="text-xs font-medium text-text-tertiary uppercase tracking-wide">M2 — Storage</p>
-        <div class="flex items-center gap-3 flex-wrap">
-          <button
-            onClick={handleInsert}
-            disabled={dbBusy}
-            class="rounded bg-accent px-3 py-1.5 text-sm text-accent-fg hover:bg-accent-hover disabled:opacity-50 transition-colors duration-fast ease-smooth"
-          >
-            {dbBusy ? 'Working…' : 'Insert test row'}
-          </button>
-          <button
-            onClick={handleFetch}
-            disabled={dbBusy || insertedId === null}
-            class="rounded border border-border px-3 py-1.5 text-sm text-text-primary hover:bg-surface-raised disabled:opacity-40 transition-colors duration-fast ease-smooth"
-          >
-            Fetch row {insertedId !== null ? `(id=${insertedId})` : ''}
-          </button>
-        </div>
-        {dbStatus !== null && (
-          <p class="text-sm text-text-primary animate-fade-in" data-testid="db-status">
-            {dbStatus}
-          </p>
-        )}
-        {fetchedItem !== null && (
-          <pre class="text-xs bg-surface rounded p-2 overflow-auto animate-fade-in">
-            {JSON.stringify(fetchedItem, null, 2)}
-          </pre>
-        )}
-      </section>
-
-      {/* M3 test: Phase 1 save */}
-      <section class="space-y-2">
-        <p class="text-xs font-medium text-text-tertiary uppercase tracking-wide">
-          M3 — Test Phase 1
-        </p>
-        <div class="flex items-center gap-3 flex-wrap">
-          <button
-            onClick={handleTestPhase1}
-            disabled={dbBusy}
-            class="rounded bg-accent px-3 py-1.5 text-sm text-accent-fg hover:bg-accent-hover disabled:opacity-50 transition-colors duration-fast ease-smooth"
-          >
-            {dbBusy ? 'Saving…' : 'Test Phase 1 Save'}
-          </button>
-          <button
-            onClick={handleClearAll}
-            disabled={dbBusy}
-            class="rounded border border-red-500/50 px-3 py-1.5 text-sm text-red-500 hover:bg-red-500/10 disabled:opacity-40 transition-colors duration-fast ease-smooth"
-          >
-            Clear All
-          </button>
-        </div>
-        <p class="text-xs text-text-secondary">
-          If this works, the debug message above should update to show "Fetched 1 pending items"
-        </p>
-      </section>
     </div>
   )
 }
