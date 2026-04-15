@@ -22,7 +22,7 @@ self.addEventListener('fetch', ((event: ServiceWorkerFetchEvent) => {
   const url = new URL(event.request.url)
   const isExtensionOrigin = url.origin === location.origin
 
-  // 1. Offscreen document headers (COOP/COEP for SQLite/OPFS)
+  // 1. Offscreen document isolation (COOP + COEP)
   if (isExtensionOrigin && url.pathname.includes('/offscreen/')) {
     event.respondWith(
       fetch(event.request).then((response) => {
@@ -39,8 +39,8 @@ self.addEventListener('fetch', ((event: ServiceWorkerFetchEvent) => {
     return
   }
 
-  // 2. Cross-origin subresource proxy (bypass COEP/CORP for side panel)
-  // Intercept images, videos, and frames requested by the extension origin.
+  // 2. Cross-origin subresource proxy (images/videos)
+  // Fixes broken images on Wikipedia/Articles by injecting CORP headers.
   if (
     !isExtensionOrigin &&
     (event.request.destination === 'image' || event.request.destination === 'video')
@@ -48,7 +48,6 @@ self.addEventListener('fetch', ((event: ServiceWorkerFetchEvent) => {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          // Inject CORP header so the cross-origin isolated side panel can load it.
           const headers = new Headers(response.headers)
           headers.set('Cross-Origin-Resource-Policy', 'cross-origin')
           return new Response(response.body, {
@@ -59,7 +58,6 @@ self.addEventListener('fetch', ((event: ServiceWorkerFetchEvent) => {
         })
         .catch((err) => {
           console.error('[Reverie] SW Proxy failed:', url.href, err)
-          // Fallback to original fetch if proxying fails
           return fetch(event.request)
         })
     )

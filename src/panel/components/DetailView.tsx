@@ -98,28 +98,58 @@ function VideoBody({ item }: { item: Item }) {
   const meta = item.metadata_json ? (JSON.parse(item.metadata_json) as VideoMetadata) : null
   return (
     <div class="space-y-3">
-      {meta?.embed_url ? (
-        <iframe
-          src={meta.embed_url}
-          // @ts-expect-error - credentialless is a valid attribute but not yet in Preact types
-          credentialless
-          class="w-full rounded"
-          style="aspect-ratio:16/9"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-          allowFullScreen
-          title="Video"
-        />
+      {item.source_url ? (
+        <a
+          href={item.source_url}
+          target="_blank"
+          rel="noreferrer"
+          class="block group relative w-full aspect-video bg-bg-secondary rounded overflow-hidden"
+        >
+          {(() => {
+            const ytId = item.source_url.match(
+              /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/
+            )?.[1]
+            return (
+              <img
+                src={
+                  ytId
+                    ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`
+                    : '/assets/video-placeholder.png'
+                }
+                alt={item.title}
+                class="w-full h-full object-cover transition-transform duration-slow group-hover:scale-105"
+                onError={(e) => {
+                  if (ytId && (e.target as HTMLImageElement).src.includes('maxresdefault')) {
+                    ;(e.target as HTMLImageElement).src = `https://img.youtube.com/vi/${ytId}/0.jpg`
+                  }
+                }}
+              />
+            )
+          })()}
+          <div class="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
+            <div class="w-16 h-16 bg-accent/90 text-white rounded-full flex items-center justify-center shadow-lg group-hover:bg-accent group-hover:scale-110 transition-all duration-fast">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                class="w-8 h-8 ml-1"
+              >
+                <path
+                  fill-rule="evenodd"
+                  d="M4.5 5.653c0-1.426 1.529-2.33 2.779-1.643l11.54 6.348c1.295.712 1.295 2.573 0 3.285L7.28 19.991c-1.25.687-2.779-.217-2.779-1.643V5.653z"
+                  clip-rule="evenodd"
+                />
+              </svg>
+            </div>
+          </div>
+          <div class="absolute bottom-3 right-3 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded backdrop-blur-sm">
+            Watch on YouTube ↗
+          </div>
+        </a>
       ) : (
-        item.source_url && (
-          <a
-            href={item.source_url}
-            target="_blank"
-            rel="noreferrer"
-            class="text-sm text-accent hover:underline"
-          >
-            Watch video ↗
-          </a>
-        )
+        <div class="w-full aspect-video bg-bg-secondary rounded flex items-center justify-center text-text-tertiary text-xs italic">
+          No video URL available
+        </div>
       )}
       {meta?.description && (
         <p class="text-sm text-text-secondary leading-relaxed">{meta.description}</p>
