@@ -9,6 +9,7 @@ import type {
   HighlightMetadata,
 } from '../../shared/metadata'
 import { TagEditor } from './TagEditor'
+import type { ThemeMode } from '../hooks/useTheme'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -40,25 +41,38 @@ function domain(url: string | null): string {
 
 // ─── Type-specific body components ───────────────────────────────────────────
 
-function ArticleBody({ item }: { item: Item }) {
+function ArticleBody({ item, themeMode }: { item: Item; themeMode: ThemeMode }) {
   if (item.cleaned_html) {
+    // Determine effective darkness based on mode and system preference
+    const isDark =
+      themeMode === 'dark' ||
+      (themeMode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+
+    // Match variables in tokens.css for consistency
+    const bg = isDark ? '#09090b' : '#fafafa'
+    const text = isDark ? '#fafafa' : '#18181b'
+    const border = isDark ? '#27272a' : '#e4e4e7'
+    const muted = isDark ? '#a1a1aa' : '#71717a'
+
     const srcdoc = `<!doctype html><html><head>
 <meta charset="UTF-8">
 <base target="_blank">
 <style>
-  body{font-family:system-ui,sans-serif;font-size:15px;line-height:1.7;
-       color:#18181b;padding:16px;margin:0;word-wrap:break-word;}
-  img{max-width:100%;height:auto;}
-  a{color:#7c3aed;}
-  pre{overflow-x:auto;}
-  blockquote{border-left:3px solid #e4e4e7;margin-left:0;padding-left:1em;color:#71717a;}
+  body{font-family:system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.7;
+       color:${text}; background-color:${bg}; padding:16px;margin:0;word-wrap:break-word;}
+  img{max-width:100%;height:auto;border-radius:4px;}
+  a{color:#8b5cf6;}
+  pre{overflow-x:auto; background-color:${isDark ? '#18181b' : '#f4f4f5'}; padding:12px; border-radius:8px;}
+  blockquote{border-left:3px solid ${border};margin-left:0;padding-left:1em;color:${muted};}
+  p{margin:0 0 1em 0;}
 </style>
 </head><body>${item.cleaned_html}</body></html>`
+
     return (
       <iframe
         srcdoc={srcdoc}
         sandbox="allow-same-origin allow-popups"
-        class="w-full border-0 bg-white rounded"
+        class={`w-full border-0 rounded transition-colors duration-fast ${isDark ? 'bg-surface' : 'bg-white'}`}
         style="height:500px"
         title="Article content"
       />
@@ -314,13 +328,21 @@ function RecipeBody({ item }: { item: Item }) {
 
 type Props = {
   itemId: number
+  themeMode: ThemeMode
   onBack: () => void
   onOpenFocus: (itemId: number) => void
   onPinChange: (itemId: number, pinned: boolean) => void
   onTagsChange: (itemId: number, newTags: string[]) => void
 }
 
-export function DetailView({ itemId, onBack, onOpenFocus, onPinChange, onTagsChange }: Props) {
+export function DetailView({
+  itemId,
+  themeMode,
+  onBack,
+  onOpenFocus,
+  onPinChange,
+  onTagsChange,
+}: Props) {
   const [item, setItem] = useState<Item | null>(null)
   const [tags, setTags] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -473,7 +495,7 @@ export function DetailView({ itemId, onBack, onOpenFocus, onPinChange, onTagsCha
 
         {/* Type-specific content */}
         <div class="p-4">
-          {item.item_type === 'article' && <ArticleBody item={item} />}
+          {item.item_type === 'article' && <ArticleBody item={item} themeMode={themeMode} />}
           {item.item_type === 'image' && <ImageBody item={item} />}
           {item.item_type === 'highlight' && <HighlightBody item={item} />}
           {item.item_type === 'video' && <VideoBody item={item} />}
