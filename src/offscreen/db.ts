@@ -30,6 +30,30 @@ export type Item = {
   created_at: number
   updated_at: number
   retry_count: number
+  pinned: number // 0 | 1
+}
+
+/** Lightweight projection for grid/list views — excludes large blobs (html, embedding). */
+export type GridItem = Pick<
+  Item,
+  | 'id'
+  | 'title'
+  | 'item_type'
+  | 'status'
+  | 'pinned'
+  | 'source_url'
+  | 'tags_json'
+  | 'thumbnail_blob_id'
+  | 'created_at'
+  | 'metadata_json'
+>
+
+export type ListItemOptions = {
+  item_type?: ItemType
+  since?: number // epoch ms lower bound
+  until?: number // epoch ms upper bound
+  limit?: number
+  offset?: number
 }
 
 /** Fields required to create a new item; id/status/embedding/timestamps are set automatically. */
@@ -245,10 +269,13 @@ export class Repository {
   // ── Tags ───────────────────────────────────────────────────────────────────
 
   async upsertTag(name: string): Promise<number> {
-    await this.client.exec('INSERT OR IGNORE INTO tags (name) VALUES (?)', [name])
+    // Always normalize to lowercase so "Travel" and "travel" can never become
+    // two separate tags (SQLite's default text comparison is case-sensitive).
+    const normalized = name.trim().toLowerCase()
+    await this.client.exec('INSERT OR IGNORE INTO tags (name) VALUES (?)', [normalized])
     const rows = await this.client.selectObjects<{ id: number }>(
-      'SELECT id FROM tags WHERE name = ? COLLATE NOCASE',
-      [name]
+      'SELECT id FROM tags WHERE name = ?',
+      [normalized]
     )
     return rows[0].id
   }
@@ -322,5 +349,145 @@ export class Repository {
       await this.client.exec('DELETE FROM tags')
       await this.client.exec('DELETE FROM item_tags')
     })
+  }
+
+  // ── M4 — Grid, pin, tags, focus ───────────────────────────────────────────
+
+  /**
+   * List items for the grid view (newest first).
+   * Returns a lightweight projection — no html blobs or embeddings.
+   */
+  async listItems(opts: ListItemOptions = {}): Promise<GridItem[]> {
+    const conditions: string[] = []
+    const binds: BindValue[] = []
+
+    if (opts.item_type) {
+      conditions.push('item_type = ?')
+      binds.push(opts.item_type)
+    }
+    if (opts.since !== undefined) {
+      conditions.push('created_at >= ?')
+      binds.push(opts.since)
+    }
+    if (opts.until !== undefined) {
+      conditions.push('created_at <= ?')
+      binds.push(opts.until)
+    }
+
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+    // Use Math.trunc + Number.isFinite to prevent NaN/Infinity/float values from
+    // producing invalid SQL (LIMIT is interpolated, not a bind param).
+    const limitClause =
+      opts.limit !== undefined && Number.isFinite(opts.limit)
+        ? `LIMIT ${Math.trunc(opts.limit)}`
+        : ''
+    const offsetClause =
+      opts.offset !== undefined && Number.isFinite(opts.offset)
+        ? `OFFSET ${Math.trunc(opts.offset)}`
+        : ''
+
+    return this.client.selectObjects<GridItem>(
+      `SELECT id, title, item_type, status, pinned, source_url, tags_json,
+              thumbnail_blob_id, created_at, metadata_json
+         FROM items
+         ${where}
+         ORDER BY created_at DESC
+         ${limitClause} ${offsetClause}`,
+      binds
+    )
+  }
+
+  /** List only pinned items, newest first. */
+  async listPinnedItems(): Promise<GridItem[]> {
+    return this.client.selectObjects<GridItem>(
+      `SELECT id, title, item_type, status, pinned, source_url, tags_json,
+              thumbnail_blob_id, created_at, metadata_json
+         FROM items
+        WHERE pinned = 1
+        ORDER BY updated_at DESC`
+    )
+  }
+
+  /** Set or clear the pinned flag. Single-row write, no transaction needed. */
+  async setPinned(id: number, pinned: boolean): Promise<void> {
+    await this.client.exec('UPDATE items SET pinned = ?, updated_at = ? WHERE id = ?', [
+      pinned ? 1 : 0,
+      Date.now(),
+      id,
+    ])
+  }
+
+  /**
+   * Add a tag to an item atomically: upsert the tag row, insert into item_tags,
+   * then rebuild tags_json — all inside one transaction (Architecture Constraint #2).
+   */
+  async addItemTag(itemId: number, tagName: string): Promise<void> {
+    await this.client.transaction(async () => {
+      const tagId = await this.upsertTag(tagName)
+      await this.client.exec('INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)', [
+        itemId,
+        tagId,
+      ])
+      await this.rebuildTagsJson(itemId)
+    })
+  }
+
+  /**
+   * Remove a tag from an item atomically: delete from item_tags and rebuild
+   * tags_json — all inside one transaction (Architecture Constraint #2).
+   */
+  async removeItemTag(itemId: number, tagName: string): Promise<void> {
+    const normalized = tagName.trim().toLowerCase()
+    await this.client.transaction(async () => {
+      const rows = await this.client.selectObjects<{ id: number }>(
+        'SELECT id FROM tags WHERE name = ?',
+        [normalized]
+      )
+      if (rows.length === 0) return
+      await this.client.exec('DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?', [
+        itemId,
+        rows[0].id,
+      ])
+      await this.rebuildTagsJson(itemId)
+    })
+  }
+
+  /** Return all tag names for an item, sorted alphabetically. */
+  async getItemTags(itemId: number): Promise<string[]> {
+    const rows = await this.client.selectObjects<{ name: string }>(
+      `SELECT t.name
+         FROM tags t
+         JOIN item_tags it ON it.tag_id = t.id
+        WHERE it.item_id = ?
+        ORDER BY t.name`,
+      [itemId]
+    )
+    return rows.map((r) => r.name)
+  }
+
+  /** Update plain_text for Focus Mode write-back. Single-row write. */
+  async updatePlainText(id: number, text: string): Promise<void> {
+    await this.client.exec('UPDATE items SET plain_text = ?, updated_at = ? WHERE id = ?', [
+      text,
+      Date.now(),
+      id,
+    ])
+  }
+
+  /** Rebuild items.tags_json from the item_tags join. Call inside a transaction. */
+  private async rebuildTagsJson(itemId: number): Promise<void> {
+    const tags = await this.client.selectObjects<{ name: string }>(
+      `SELECT t.name
+         FROM tags t
+         JOIN item_tags it ON it.tag_id = t.id
+        WHERE it.item_id = ?
+        ORDER BY t.name`,
+      [itemId]
+    )
+    await this.client.exec('UPDATE items SET tags_json = ?, updated_at = ? WHERE id = ?', [
+      JSON.stringify(tags.map((t) => t.name)),
+      Date.now(),
+      itemId,
+    ])
   }
 }

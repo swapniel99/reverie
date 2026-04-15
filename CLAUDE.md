@@ -30,7 +30,9 @@ pnpm test tests/unit/port.test.ts
 pnpm test:e2e --grep "test name"
 ```
 
-> M0, M1, M2, and M3 are complete. All commands above are available.
+> M0–M4 are complete. All commands above are available.
+
+**E2E prerequisite:** `pnpm test:e2e` runs against `dist/` — always run `pnpm build` first. Playwright uses `headless: false`; on Linux CI wrap with `xvfb-run`.
 
 **Dev workflow:** `pnpm dev` runs `vite build --watch` — there is no dev server. Load `dist/` as an unpacked extension in `chrome://extensions`, then reload the extension after each build cycle.
 
@@ -94,7 +96,8 @@ M0 stubs exist for all directories; implementation fills in per milestone.
 
 ```
 src/
-  background/        # Service worker — event routing, job queue orchestration, MV3 wake-up recovery
+  background/        # Service worker — event routing, job queue orchestration, MV3 wake-up recovery,
+                     #   fetch proxy (COOP/COEP headers for offscreen doc; CORP headers for cross-origin images/videos)
   offscreen/         # Offscreen document — SQLite Wasm, HNSW, FlexSearch, Transformers.js (CLIP)
     index.ts         # Message router; handles all db.* and backend.detect kinds
     db.ts            # DatabaseClient (Worker bridge) + Repository (typed data access)
@@ -104,8 +107,15 @@ src/
     index.ts         # Content script — Readability extraction, DOMPurify, schema.org/OpenGraph parsing,
                      #   type detection, selection capture. Exports ExtractionResult (discriminated union)
                      #   and ContentRequest types used by the background ↔ content boundary.
-  panel/             # Side panel UI (Preact) — currently a debug scaffold (M1–M3 test buttons);
-                     #   production grid/detail/search UI comes in M4
+  panel/             # Side panel UI (Preact) — production grid/detail/search UI (M4)
+    App.tsx          # Root component — view router (grid/detail/focus), item state, job-status port
+    components/
+      GridView.tsx   # Masonry grid with filter bar (item_type, date preset) + pinned strip
+      ItemCard.tsx   # Individual grid card with status badge and pin toggle
+      DetailView.tsx # Full item detail — metadata, tags, pin, open-in-focus
+      FocusMode.tsx  # Distraction-free reading/editing of plain_text with save
+      TagEditor.tsx  # Inline tag add/remove used by DetailView
+      DebugPanel.tsx # Dev-only clear-all + raw DB dump (hidden in production builds)
   options/           # Options page — onboarding, model download, backup/restore, storage controls
   shared/
     envelope.ts      # Typed Envelope<T> — all inter-component messaging
@@ -130,7 +140,7 @@ These rules apply to every PR. Violating them breaks the architecture.
 
 2. **Transactional writes.** Any write that spans more than one row or store (SQLite + HNSW + FlexSearch) must be wrapped so partial state is impossible on crash.
 
-3. **No network surprises.** The CSP allows only the pinned Hugging Face mirror. Every new dependency must be audited for runtime `fetch()` calls. The Playwright network audit test is the enforcement gate — it fails the build on unexpected outbound requests.
+3. **No network surprises.** The CSP allows only the pinned Hugging Face mirror for `connect-src`. Image/video display fetches are handled by the service worker fetch proxy (which injects `CORP: cross-origin`), not by outbound XHR/fetch from extension pages. Every new dependency must be audited for runtime `fetch()` calls. The Playwright network audit test is the enforcement gate — it fails the build on unexpected outbound requests.
 
 4. **Never hardcode model constants.** Embedding dimension, model ID, quantization, and `TEXT_MAX_LENGTH` (the tokenizer `max_length`) are read from `schema_meta` and a single constants module — never hardcoded elsewhere. This keeps the model upgrade path (ARCHITECTURE.md §12) cheap and allows tuning the token budget without a model change.
 
@@ -281,11 +291,18 @@ Reverie uses **`jinaai/jina-clip-v1`** via Transformers.js, producing 512-dim em
 
 See `docs/PLAN.md` for the full milestone breakdown. Milestones are ordered by dependency:
 
-```
-M0 Toolchain → M1 Messaging → M2 Storage → M3 Capture (Phase 1) →
-M4 Side Panel Shell → M5 ML Runtime → M6 Phase 2 Indexing →
-M7 Search → M8 Portability → M9 Release Candidate
-```
+| Milestone | Description | Status |
+| :--- | :--- | :--- |
+| M0 | Toolchain & repo scaffolding | ✅ Done |
+| M1 | Messaging skeleton | ✅ Done |
+| M2 | Storage layer (SQLite + OPFS) | ✅ Done |
+| M3 | Capture pipeline Phase 1 | ✅ Done |
+| M4 | Side panel shell UI | ✅ Done |
+| M5 | ML runtime + CLIP | 🔲 Next |
+| M6 | Phase 2 indexing + job queue | 🔲 |
+| M7 | Hybrid search | 🔲 |
+| M8 | Portability + backup | 🔲 |
+| M9 | Performance gates + RC | 🔲 |
 
 Each milestone has **Exit criteria** — if they can't be checked off, the milestone isn't done.
 

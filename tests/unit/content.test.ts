@@ -93,7 +93,11 @@ describe('isoDurationToSeconds (via extractVideo)', () => {
 describe('detectType', () => {
   beforeEach(() => {
     clearHead()
-    vi.stubGlobal('location', { href: 'https://example.com/', hostname: 'example.com' })
+    vi.stubGlobal('location', {
+      href: 'https://example.com/item-detail',
+      hostname: 'example.com',
+      pathname: '/item-detail',
+    })
   })
 
   it('returns "article" for schema.org Article type', () => {
@@ -133,15 +137,91 @@ describe('detectType', () => {
     expect(detectType()).toBe('video')
   })
 
-  it('returns "video" for youtube.com hostname heuristic', () => {
+  it('returns "video" for youtube.com watch URL', () => {
     vi.stubGlobal('location', {
       href: 'https://www.youtube.com/watch?v=abc',
       hostname: 'www.youtube.com',
+      pathname: '/watch',
     })
     expect(detectType()).toBe('video')
   })
 
-  it('returns "video" when a <video> element is present', () => {
+  it('returns "article" for youtube.com hashtag feed even with VideoObject JSON-LD', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/hashtag/bollywoodlovesongs',
+      hostname: 'www.youtube.com',
+      pathname: '/hashtag/bollywoodlovesongs',
+    })
+    // Hashtag pages embed VideoObject cards in JSON-LD but are listings, not single videos
+    setJsonLd({ '@type': 'VideoObject', name: 'Some Video' })
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "article" for youtube.com channel page', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/@SomeChannel',
+      hostname: 'www.youtube.com',
+      pathname: '/@SomeChannel',
+    })
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "article" for youtube.com playlist', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/playlist?list=PLxxx',
+      hostname: 'www.youtube.com',
+      pathname: '/playlist',
+    })
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "article" for youtube.com homepage even with preview <video> tag', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/',
+      hostname: 'www.youtube.com',
+      pathname: '/',
+    })
+    document.body.innerHTML = '<video src="preview.mp4"></video>'
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "article" for amazon.com homepage', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.amazon.com/',
+      hostname: 'www.amazon.com',
+      pathname: '/',
+    })
+    // Even if it has an "Add to Cart" button (e.g., in a hero section)
+    document.body.innerHTML = '<button id="add-to-cart-button">Add to Cart</button>'
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "article" for amazon.com search results', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.amazon.com/s?k=laptop',
+      hostname: 'www.amazon.com',
+      pathname: '/s',
+    })
+    document.body.innerHTML = '<button class="add-to-cart">Add to Cart</button>'
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "product" for amazon.com product detail page', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.amazon.com/Product-Name/dp/B000000',
+      hostname: 'www.amazon.com',
+      pathname: '/Product-Name/dp/B000000',
+    })
+    document.body.innerHTML = '<button id="add-to-cart-button">Add to Cart</button>'
+    expect(detectType()).toBe('product')
+  })
+
+  it('returns "video" when a <video> element is present on unknown domain', () => {
+    vi.stubGlobal('location', {
+      href: 'https://example.com/video-page',
+      hostname: 'example.com',
+      pathname: '/video-page',
+    })
     document.body.innerHTML = '<video src="clip.mp4"></video>'
     expect(detectType()).toBe('video')
   })
@@ -162,6 +242,53 @@ describe('detectType', () => {
       '@graph': [{ '@type': 'Recipe', name: 'Cake' }],
     })
     expect(detectType()).toBe('recipe')
+  })
+
+  it('returns "product" via Add to Cart button heuristic', () => {
+    vi.stubGlobal('location', {
+      href: 'https://example.com/item',
+      hostname: 'example.com',
+      pathname: '/item',
+    })
+    document.body.innerHTML = '<button id="add-to-cart-button">Add to Basket</button>'
+    expect(detectType()).toBe('product')
+  })
+
+  it('returns "recipe" via keywords and headings heuristic', () => {
+    vi.stubGlobal('location', {
+      href: 'https://example.com/recipe-item',
+      hostname: 'example.com',
+      pathname: '/recipe-item',
+    })
+    document.body.innerHTML = `
+      <h1>Beautiful Pasta Recipe</h1>
+      <div>
+        <h2>Ingredients</h2>
+        <ul><li>Pasta</li></ul>
+        <h2>Instructions</h2>
+        <p>Boil it.</p>
+      </div>
+    `
+    expect(detectType()).toBe('recipe')
+  })
+
+  it('returns "article" for vimeo.com homepage', () => {
+    vi.stubGlobal('location', {
+      href: 'https://vimeo.com/',
+      hostname: 'vimeo.com',
+      pathname: '/',
+    })
+    document.body.innerHTML = '<video src="hero.mp4"></video>'
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "video" for vimeo.com video URL', () => {
+    vi.stubGlobal('location', {
+      href: 'https://vimeo.com/12345678',
+      hostname: 'vimeo.com',
+      pathname: '/12345678',
+    })
+    expect(detectType()).toBe('video')
   })
 })
 
@@ -265,6 +392,197 @@ describe('extractVideo', () => {
   it('parses array keywords', () => {
     setJsonLd({ '@type': 'VideoObject', name: 'V', keywords: ['cats', 'dogs'] })
     expect(extractVideo().metadata.video_tags).toEqual(['cats', 'dogs'])
+  })
+})
+
+// ─── extractVideo — SPA staleness guard ──────────────────────────────────────
+
+describe('extractVideo SPA staleness guard', () => {
+  beforeEach(() => {
+    clearHead()
+  })
+
+  it('ignores stale JSON-LD when YouTube thumbnail video ID does not match the URL', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video Title'
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title',
+      description: 'Old description',
+      thumbnailUrl: 'https://i.ytimg.com/vi/oldVideoId/maxresdefault.jpg',
+    })
+    const result = extractVideo()
+    // JSON-LD is from the previous video — title must fall back to document.title
+    expect(result.title).toBe('New Video Title')
+    expect(result.metadata.description).toBeUndefined()
+  })
+
+  it('uses JSON-LD when YouTube thumbnail video ID matches the URL', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'Never Gonna Give You Up - YouTube'
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Never Gonna Give You Up',
+      description: 'Official music video',
+      thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg',
+    })
+    const result = extractVideo()
+    expect(result.title).toBe('Never Gonna Give You Up')
+    expect(result.metadata.description).toBe('Official music video')
+  })
+
+  it('ignores stale JSON-LD when name (>=10 chars) does not appear in document.title', () => {
+    vi.stubGlobal('location', {
+      href: 'https://example.com/video-page',
+      hostname: 'example.com',
+      pathname: '/video-page',
+    })
+    document.title = 'Brand New Video — Example'
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Completely Different Old Title',
+      description: 'Stale description',
+    })
+    const result = extractVideo()
+    // 'Completely Different' is not in 'Brand New Video — Example' → stale
+    expect(result.metadata.description).toBeUndefined()
+  })
+
+  it('uses JSON-LD when short name (<10 chars) cannot trigger title cross-check', () => {
+    vi.stubGlobal('location', {
+      href: 'https://example.com/clip',
+      hostname: 'example.com',
+      pathname: '/clip',
+    })
+    document.title = 'Something Else'
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Short', // < 10 chars, staleness check skipped
+      description: 'Brief clip',
+    })
+    const result = extractVideo()
+    // Too short to trigger the guard → JSON-LD is trusted
+    expect(result.metadata.description).toBe('Brief clip')
+  })
+
+  it('ignores stale JSON-LD when og:url shows a different YouTube video ID (Strategy 1b)', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video - YouTube'
+    // JSON-LD has no thumbnailUrl (cleared mid-transition) but og:url still shows old ID
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title That Is Long Enough',
+      description: 'Old description',
+    })
+    setMeta('og:url', 'https://www.youtube.com/watch?v=oldVideoId')
+    const result = extractVideo()
+    // og:url mismatch → JSON-LD is stale → title falls back to document.title (suffix stripped)
+    expect(result.title).toBe('New Video')
+    expect(result.metadata.description).toBeUndefined()
+  })
+
+  it('falls back to #description-inner DOM text (minus info row) when og: tags are stale', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video - YouTube'
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title That Is Long Enough',
+      description: 'Old description from JSON-LD',
+    })
+    setMeta('og:url', 'https://www.youtube.com/watch?v=oldVideoId')
+    setMeta('og:description', 'Old description from og:description')
+    // Simulate YouTube's #description-inner: info row + actual description text
+    const container = document.createElement('div')
+    container.id = 'description-inner'
+    const infoRow = document.createElement('yt-formatted-string')
+    infoRow.id = 'info'
+    infoRow.textContent = '24M views · 9 Mar 2017'
+    const descText = document.createElement('span')
+    descText.textContent = 'Fresh description body text only'
+    container.appendChild(infoRow)
+    container.appendChild(descText)
+    document.body.appendChild(container)
+    const result = extractVideo()
+    expect(result.metadata.description).toBe('Fresh description body text only')
+    container.remove()
+  })
+
+  it('uses og:title when JSON-LD is stale but og:url matches current video', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video Title - YouTube'
+    // thumbnailUrl shows old ID → JSON-LD is stale, but og: tags are already updated
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title',
+      description: 'Old description',
+      thumbnailUrl: 'https://i.ytimg.com/vi/oldVideoId/maxresdefault.jpg',
+    })
+    setMeta('og:url', 'https://www.youtube.com/watch?v=newVideoId')
+    setMeta('og:title', 'New Video Title')
+    const result = extractVideo()
+    // JSON-LD stale (Strategy 1a), but og:url is fresh → og:title is safe to use
+    expect(result.title).toBe('New Video Title')
+  })
+
+  it('skips stale og:description when og:url shows old video ID (no JSON-LD description)', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video - YouTube'
+    // JSON-LD has no description; og:description is present but stale (og:url shows old ID)
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title That Is Long Enough',
+    })
+    setMeta('og:url', 'https://www.youtube.com/watch?v=oldVideoId')
+    setMeta('og:description', 'Description from the previous video')
+    const result = extractVideo()
+    // isStaleByOgUrl → og:description must be skipped
+    expect(result.metadata.description).toBeUndefined()
+  })
+
+  it('skips stale og:title and uses document.title when og:url also shows old video ID', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video - YouTube'
+    // Both JSON-LD and og: tags are still from the previous video
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title That Is Long Enough',
+      description: 'Old description',
+      thumbnailUrl: 'https://i.ytimg.com/vi/oldVideoId/maxresdefault.jpg',
+    })
+    setMeta('og:url', 'https://www.youtube.com/watch?v=oldVideoId')
+    setMeta('og:title', 'Old Video Title That Is Long Enough')
+    const result = extractVideo()
+    // Both JSON-LD and og:title are stale → document.title used, suffix stripped
+    expect(result.title).toBe('New Video')
+    expect(result.metadata.description).toBeUndefined()
   })
 })
 

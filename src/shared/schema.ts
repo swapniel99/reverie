@@ -78,7 +78,10 @@ INSERT OR IGNORE INTO schema_meta VALUES ('${SCHEMA_META_KEYS.QUANTIZATION}',   
 INSERT OR IGNORE INTO schema_meta VALUES ('${SCHEMA_META_KEYS.TEXT_MAX_LENGTH}',        '${String(DEFAULT_TEXT_MAX_LENGTH)}');
     `,
   },
-  // M4: { version: 2, sql: `ALTER TABLE items ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0` }
+  {
+    version: 2,
+    sql: `ALTER TABLE items ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`,
+  },
 ]
 
 /**

@@ -61,13 +61,34 @@ export default defineManifest({
     'activeTab',
   ],
 
+  host_permissions: ['<all_urls>'],
+
   content_security_policy: {
     // wasm-unsafe-eval is required for SQLite Wasm and Transformers.js (WASM backend).
     extension_pages: [
       "script-src 'self' 'wasm-unsafe-eval'",
-      `connect-src 'self' ${HF_ORIGINS}`,
+      `connect-src 'self' ${HF_ORIGINS} https:`,
+      "img-src 'self' data: https:",
+      "frame-src 'self' https:",
+      "media-src 'self' https:",
       "object-src 'self'",
     ].join('; '),
+  },
+  commands: {
+    'save-page': {
+      suggested_key: {
+        default: 'Ctrl+Shift+S',
+        mac: 'Command+Shift+S',
+      },
+      description: 'Save current page to Reverie',
+    },
+    'toggle-panel': {
+      suggested_key: {
+        default: 'Ctrl+Shift+L',
+        mac: 'Command+Shift+L',
+      },
+      description: 'Open or close the Reverie side panel',
+    },
   },
   // COEP/COOP are valid Manifest V3 properties needed for cross-origin isolation;
   // @crxjs/vite-plugin type definitions have not been updated to include them yet.

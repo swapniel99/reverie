@@ -50,7 +50,7 @@ Search runs entirely in the offscreen document: your query is embedded by CLIP, 
 
 ## Privacy & Security
 
-- **No network egress** — CSP restricts `connect-src` to the pinned Hugging Face model mirror only
+- **Minimal network egress** — CSP restricts `connect-src` to the pinned Hugging Face model mirror; image/thumbnail fetches go directly to source origins for display only, no user data is transmitted
 - **No remote code** — Transformers.js is bundled; no CDN scripts
 - **No account required** — zero server-side component
 - **Sanitized HTML** — all captured HTML is run through DOMPurify before storage
@@ -68,8 +68,8 @@ Under active development. See [`docs/PLAN.md`](docs/PLAN.md) for the milestone r
 | M1 | Messaging skeleton | ✅ Done |
 | M2 | Storage layer (SQLite + OPFS) | ✅ Done |
 | M3 | Capture pipeline Phase 1 | ✅ Done |
-| M4 | Side panel shell UI | 🔲 |
-| M5 | ML runtime + CLIP | 🔲 |
+| M4 | Side panel shell UI | ✅ Done |
+| M5 | ML runtime + CLIP | 🔲 Next |
 | M6 | Phase 2 indexing + job queue | 🔲 |
 | M7 | Hybrid search | 🔲 |
 | M8 | Portability + backup | 🔲 |

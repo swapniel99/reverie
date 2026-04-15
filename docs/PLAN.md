@@ -78,14 +78,19 @@ Goal: the user can save an article, image, or highlight and the row is in SQLite
 
 Goal: a minimally usable UI on top of Phase 1 data.
 
-- [ ] Grid view reading from `items` (newest first) with type filter chips and date range.
-- [ ] Detail view for each type (article uses `cleaned_html` in a sandboxed iframe; image from IndexedDB thumbnail; highlight from `plain_text`).
-- [ ] Tag add/remove UI updating `item_tags` and `tags_json` in the same transaction.
-- [ ] Top of Mind pinned strip (pinned flag on `items`, added via migration `0002_pin`).
-- [ ] Focus Mode Markdown editor (Milkdown or CodeMirror 6) writing back to `items.plain_text`.
-- [ ] Job status subscription via `chrome.runtime.Port` so cards transition `Indexing… → Ready` without polling.
+- [x] Grid view reading from `items` (newest first) with type filter chips and date range.
+- [x] Detail view for each type (article uses `cleaned_html` in a sandboxed iframe with `<base target="_blank">` so links open in a new tab; image from `screenshot_data_url` fallback to `source_url`; highlight from `plain_text`).
+- [x] Tag add/remove UI updating `item_tags` and `tags_json` in the same transaction.
+- [x] Top of Mind pinned strip (pinned flag on `items`, added via migration `0002_pin`).
+- [x] Focus Mode plain-text editor with debounced auto-save writing back to `items.plain_text`.
+- [x] Job status subscription via `chrome.runtime.Port` so cards transition `Indexing… → Ready` without polling.
+- [x] Unit tests for all 7 new M4 Repository methods; e2e tests updated to verify grid view loads and persists across SW suspension.
+- [x] YouTube/Vimeo video detail: thumbnail from YouTube CDN (fallback to `og:image`), platform-aware "Watch on …" label, upload date formatted as human-readable string.
+- [x] YouTube SPA staleness guard: `og:url` video-ID mismatch used as the sentinel to skip stale JSON-LD and `og:` meta tags on SPA navigation; DOM fallbacks for title, description, channel name, and upload date.
+- [x] YouTube description cleanup: targets `yt-attributed-string` (description body only), strips view-count/date `#info` row, trailing hashtag blocks, chapter/timestamp lists, social link lines, and excess blank lines. Falls back to `#description-inner` with known noise sections removed when `yt-attributed-string` is absent.
+- [x] Type detector recognises YouTube listing pages (`/hashtag/`, `/@channel`, `/playlist`, `/results`, `/feed`) as non-video; `VideoObject` JSON-LD on listing pages is ignored.
 
-**Exit criteria:** user can save, browse, tag, pin, and read saved items with no ML in the loop.
+**Exit criteria:** user can save, browse, tag, pin, and read saved items with no ML in the loop. ✅ All exit criteria met.
 
 ---
 
@@ -115,6 +120,7 @@ Goal: pending items become searchable, and failures are survivable.
 - [ ] Retry with exponential backoff (`2^attempts * 1s`, cap 5 attempts), then `status='failed'` with manual retry UI.
 - [ ] Startup recovery: items stuck in `pending_embedding` with no `jobs` row get a fresh job enqueued.
 - [ ] Crash test: `chrome.runtime.reload()` mid-embed; verify resumption on next wake.
+- [ ] *(Optional)* AI description summarisation: run a small quantized text model (e.g. `Qwen2.5-0.5B` or `Phi-3-mini` via Transformers.js) during Phase 2 on descriptions longer than ~500 chars. Store the summary in `metadata_json.description_summary`; display the summary in the detail card, raw description in the full detail view. Runs in the same offscreen worker as CLIP, no additional lifecycle needed.
 
 **Exit criteria:** 100 mixed items save, embed, and land in both indexes; killing the offscreen document mid-embed results in an automatic retry after reload; failed-state card shows a retry button.
 

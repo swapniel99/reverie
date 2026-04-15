@@ -164,6 +164,22 @@ describe('Repository.upsertTag', () => {
     const id = await repo.upsertTag('travel')
     expect(id).toBe(3)
   })
+
+  it('normalizes tag name to lowercase before inserting', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 5 }])
+    await repo.upsertTag('Travel')
+
+    const bind = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(bind[0]).toBe('travel')
+  })
+
+  it('trims whitespace from tag name before inserting', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 6 }])
+    await repo.upsertTag('  books  ')
+
+    const bind = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(bind[0]).toBe('books')
+  })
 })
 
 // ─── Repository.enqueueJob ────────────────────────────────────────────────────
@@ -382,5 +398,326 @@ describe('Repository.clearAll', () => {
     expect(sqls).toContain('DELETE FROM jobs')
     expect(sqls).toContain('DELETE FROM tags')
     expect(sqls).toContain('DELETE FROM item_tags')
+  })
+})
+
+// ─── Repository.listItems ────────────────────────────────────────────────────
+
+describe('Repository.listItems', () => {
+  let client: DatabaseClient
+  let repo: Repository
+
+  beforeEach(() => {
+    client = makeClient()
+    repo = new Repository(client)
+  })
+
+  it('selects the GridItem projection columns ordered by created_at DESC', async () => {
+    await repo.listItems()
+
+    const sql = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    expect(sql).toContain('id, title, item_type, status, pinned')
+    expect(sql).toContain('ORDER BY created_at DESC')
+  })
+
+  it('adds a WHERE clause for item_type when provided', async () => {
+    await repo.listItems({ item_type: 'article' })
+
+    const sql = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    const bind = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(sql).toContain('item_type = ?')
+    expect(bind).toContain('article')
+  })
+
+  it('adds a WHERE clause for since when provided', async () => {
+    const since = Date.now() - 86_400_000
+    await repo.listItems({ since })
+
+    const sql = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    const bind = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(sql).toContain('created_at >= ?')
+    expect(bind).toContain(since)
+  })
+
+  it('adds LIMIT/OFFSET clauses when provided', async () => {
+    await repo.listItems({ limit: 20, offset: 40 })
+
+    const sql = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    expect(sql).toContain('LIMIT 20')
+    expect(sql).toContain('OFFSET 40')
+  })
+
+  it('truncates float limit and offset to integers', async () => {
+    await repo.listItems({ limit: 20.9, offset: 10.1 })
+
+    const sql = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    expect(sql).toContain('LIMIT 20')
+    expect(sql).toContain('OFFSET 10')
+  })
+
+  it('omits LIMIT/OFFSET clauses when values are NaN or Infinity', async () => {
+    await repo.listItems({ limit: NaN, offset: Infinity })
+
+    const sql = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    expect(sql).not.toContain('LIMIT')
+    expect(sql).not.toContain('OFFSET')
+  })
+
+  it('returns the rows from selectObjects', async () => {
+    const fakeItems = [
+      { id: 1, title: 'A', item_type: 'article', status: 'indexed', pinned: 0 },
+      { id: 2, title: 'B', item_type: 'image', status: 'indexed', pinned: 1 },
+    ]
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValue(fakeItems)
+
+    const result = await repo.listItems()
+    expect(result).toEqual(fakeItems)
+  })
+})
+
+// ─── Repository.listPinnedItems ───────────────────────────────────────────────
+
+describe('Repository.listPinnedItems', () => {
+  it('queries only rows with pinned = 1', async () => {
+    const client = makeClient()
+    const repo = new Repository(client)
+
+    await repo.listPinnedItems()
+
+    const sql = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    expect(sql).toContain('WHERE pinned = 1')
+  })
+
+  it('returns pinned items from selectObjects', async () => {
+    const client = makeClient()
+    const repo = new Repository(client)
+    const fakeItems = [{ id: 3, title: 'Pinned', item_type: 'article', pinned: 1 }]
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValue(fakeItems)
+
+    const result = await repo.listPinnedItems()
+    expect(result).toEqual(fakeItems)
+  })
+})
+
+// ─── Repository.setPinned ─────────────────────────────────────────────────────
+
+describe('Repository.setPinned', () => {
+  let client: DatabaseClient
+  let repo: Repository
+
+  beforeEach(() => {
+    client = makeClient()
+    repo = new Repository(client)
+  })
+
+  it('sets pinned = 1 when pinned is true', async () => {
+    await repo.setPinned(5, true)
+
+    const bind = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(bind[0]).toBe(1)
+    expect(bind[2]).toBe(5)
+  })
+
+  it('sets pinned = 0 when pinned is false', async () => {
+    await repo.setPinned(5, false)
+
+    const bind = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(bind[0]).toBe(0)
+  })
+
+  it('includes updated_at in the UPDATE', async () => {
+    const before = Date.now()
+    await repo.setPinned(1, true)
+    const after = Date.now()
+
+    const bind = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(bind[1] as number).toBeGreaterThanOrEqual(before)
+    expect(bind[1] as number).toBeLessThanOrEqual(after)
+  })
+})
+
+// ─── Repository.addItemTag ────────────────────────────────────────────────────
+
+describe('Repository.addItemTag', () => {
+  let client: DatabaseClient
+  let repo: Repository
+
+  beforeEach(() => {
+    client = makeClient()
+    repo = new Repository(client)
+    // upsertTag: exec INSERT OR IGNORE, then selectObjects returns tag id
+    ;(client.selectObjects as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce([{ id: 7 }]) // upsertTag lookup
+      .mockResolvedValueOnce([{ name: 'travel' }]) // rebuildTagsJson
+  })
+
+  it('wraps everything in a transaction', async () => {
+    await repo.addItemTag(1, 'travel')
+    expect(client.transaction).toHaveBeenCalledOnce()
+  })
+
+  it('inserts into item_tags after upserting the tag', async () => {
+    await repo.addItemTag(1, 'travel')
+
+    const execCalls = (client.exec as ReturnType<typeof vi.fn>).mock.calls
+    const itemTagInsert = execCalls.find(
+      (c: unknown[]) =>
+        typeof c[0] === 'string' && (c[0] as string).includes('INSERT OR IGNORE INTO item_tags')
+    )
+    expect(itemTagInsert).toBeDefined()
+    expect(itemTagInsert![1]).toContain(1) // item_id
+    expect(itemTagInsert![1]).toContain(7) // tag_id from mock
+  })
+
+  it('rebuilds tags_json after inserting the link', async () => {
+    await repo.addItemTag(1, 'travel')
+
+    const execCalls = (client.exec as ReturnType<typeof vi.fn>).mock.calls
+    const tagsJsonUpdate = execCalls.find(
+      (c: unknown[]) => typeof c[0] === 'string' && (c[0] as string).includes('tags_json')
+    )
+    expect(tagsJsonUpdate).toBeDefined()
+    const tagsJson = tagsJsonUpdate![1][0] as string
+    expect(JSON.parse(tagsJson)).toEqual(['travel'])
+  })
+
+  it('normalizes mixed-case tag names to lowercase', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce([{ id: 7 }]) // upsertTag lookup
+      .mockResolvedValueOnce([{ name: 'travel' }]) // rebuildTagsJson
+
+    await repo.addItemTag(1, 'TRAVEL')
+
+    // The INSERT OR IGNORE into tags must receive the lowercased name
+    const execCalls = (client.exec as ReturnType<typeof vi.fn>).mock.calls
+    const tagInsert = execCalls.find(
+      (c: unknown[]) =>
+        typeof c[0] === 'string' && (c[0] as string).includes('INSERT OR IGNORE INTO tags')
+    )
+    expect(tagInsert).toBeDefined()
+    expect(tagInsert![1][0]).toBe('travel')
+  })
+})
+
+// ─── Repository.removeItemTag ─────────────────────────────────────────────────
+
+describe('Repository.removeItemTag', () => {
+  let client: DatabaseClient
+  let repo: Repository
+
+  beforeEach(() => {
+    client = makeClient()
+    repo = new Repository(client)
+  })
+
+  it('wraps everything in a transaction', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce([{ id: 9 }]) // tag lookup
+      .mockResolvedValueOnce([]) // rebuildTagsJson: no remaining tags
+
+    await repo.removeItemTag(1, 'travel')
+    expect(client.transaction).toHaveBeenCalledOnce()
+  })
+
+  it('does nothing when the tag does not exist', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValueOnce([])
+
+    await repo.removeItemTag(1, 'nonexistent')
+
+    const execCalls = (client.exec as ReturnType<typeof vi.fn>).mock.calls
+    const deleteCall = execCalls.find(
+      (c: unknown[]) =>
+        typeof c[0] === 'string' && (c[0] as string).includes('DELETE FROM item_tags')
+    )
+    expect(deleteCall).toBeUndefined()
+  })
+
+  it('deletes the item_tags row when tag exists', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce([{ id: 9 }])
+      .mockResolvedValueOnce([])
+
+    await repo.removeItemTag(2, 'travel')
+
+    const execCalls = (client.exec as ReturnType<typeof vi.fn>).mock.calls
+    const deleteCall = execCalls.find(
+      (c: unknown[]) =>
+        typeof c[0] === 'string' && (c[0] as string).includes('DELETE FROM item_tags')
+    )
+    expect(deleteCall).toBeDefined()
+    expect(deleteCall![1]).toContain(2) // item_id
+    expect(deleteCall![1]).toContain(9) // tag_id
+  })
+})
+
+// ─── Repository.getItemTags ───────────────────────────────────────────────────
+
+describe('Repository.getItemTags', () => {
+  let client: DatabaseClient
+  let repo: Repository
+
+  beforeEach(() => {
+    client = makeClient()
+    repo = new Repository(client)
+  })
+
+  it('joins tags through item_tags for the given item id', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValue([])
+    await repo.getItemTags(3)
+
+    const sql = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    const bind = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(sql).toContain('JOIN item_tags')
+    expect(sql).toContain('WHERE it.item_id = ?')
+    expect(bind).toContain(3)
+  })
+
+  it('returns tag names sorted alphabetically', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { name: 'travel' },
+      { name: 'books' },
+    ])
+
+    const result = await repo.getItemTags(3)
+    expect(result).toEqual(['travel', 'books'])
+  })
+
+  it('returns empty array when item has no tags', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValue([])
+    const result = await repo.getItemTags(99)
+    expect(result).toEqual([])
+  })
+})
+
+// ─── Repository.updatePlainText ───────────────────────────────────────────────
+
+describe('Repository.updatePlainText', () => {
+  let client: DatabaseClient
+  let repo: Repository
+
+  beforeEach(() => {
+    client = makeClient()
+    repo = new Repository(client)
+  })
+
+  it('updates plain_text for the given item id', async () => {
+    await repo.updatePlainText(4, 'new content')
+
+    const sql = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    const bind = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(sql).toContain('plain_text = ?')
+    expect(bind).toContain('new content')
+    expect(bind).toContain(4)
+  })
+
+  it('includes updated_at in the UPDATE', async () => {
+    const before = Date.now()
+    await repo.updatePlainText(4, 'hello')
+    const after = Date.now()
+
+    const bind = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    const updatedAt = bind[1] as number
+    expect(updatedAt).toBeGreaterThanOrEqual(before)
+    expect(updatedAt).toBeLessThanOrEqual(after)
   })
 })

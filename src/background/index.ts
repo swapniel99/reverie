@@ -19,19 +19,49 @@ interface ServiceWorkerFetchEvent extends Event {
 }
 
 self.addEventListener('fetch', ((event: ServiceWorkerFetchEvent) => {
-  if (!event.request.url.includes('/offscreen/')) return
-  event.respondWith(
-    fetch(event.request).then((response) => {
-      const headers = new Headers(response.headers)
-      headers.set('Cross-Origin-Opener-Policy', 'same-origin')
-      headers.set('Cross-Origin-Embedder-Policy', 'require-corp')
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
+  const url = new URL(event.request.url)
+  const isExtensionOrigin = url.origin === location.origin
+
+  // 1. Offscreen document isolation (COOP + COEP)
+  if (isExtensionOrigin && url.pathname.includes('/offscreen/')) {
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        const headers = new Headers(response.headers)
+        headers.set('Cross-Origin-Opener-Policy', 'same-origin')
+        headers.set('Cross-Origin-Embedder-Policy', 'require-corp')
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        })
       })
-    })
-  )
+    )
+    return
+  }
+
+  // 2. Cross-origin subresource proxy (images/videos)
+  // Fixes broken images on Wikipedia/Articles by injecting CORP headers.
+  if (
+    !isExtensionOrigin &&
+    (event.request.destination === 'image' || event.request.destination === 'video')
+  ) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          const headers = new Headers(response.headers)
+          headers.set('Cross-Origin-Resource-Policy', 'cross-origin')
+          return new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers,
+          })
+        })
+        .catch((err) => {
+          console.error('[Reverie] SW Proxy failed:', url.href, err)
+          return fetch(event.request)
+        })
+    )
+  }
 }) as EventListener)
 
 // ─── Offscreen document ───────────────────────────────────────────────────────
@@ -79,7 +109,7 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: 'reverie-save-page',
-      title: 'Save Page to Reverie',
+      title: 'Save Page to Reverie (⌘⇧S)',
       contexts: ['page'],
     })
     chrome.contextMenus.create({
@@ -139,6 +169,46 @@ chrome.action.onClicked.addListener((tab) => {
   }
 })
 
+// Listen for keyboard shortcuts defined in the manifest.
+chrome.commands.onCommand.addListener((command, tab) => {
+  console.log('[Reverie] Received command:', command)
+  if (command === 'save-page' && tab?.id !== undefined) {
+    handleSavePage(tab.id).catch((err: Error) =>
+      console.error('[Reverie] Keyboard save failed:', err)
+    )
+  } else if (command === 'toggle-panel') {
+    handleTogglePanel(tab).catch((err: Error) =>
+      console.error('[Reverie] Toggle panel failed:', err)
+    )
+  }
+})
+
+// ─── Side panel toggle ────────────────────────────────────────────────────────
+
+/** Open or close the side panel. */
+async function handleTogglePanel(tab?: chrome.tabs.Tab): Promise<void> {
+  // If we have an active port to the panel, it's likely open.
+  const isPanelOpen = activePorts.has('job-status') || activePorts.has('debug')
+
+  if (isPanelOpen) {
+    // Tell the panel to close itself.
+    broadcastPort('job-status', {
+      id: crypto.randomUUID(),
+      kind: 'panel.close',
+      payload: {},
+    })
+  } else {
+    // Open the side panel for the current window.
+    if (tab?.windowId !== undefined) {
+      await chrome.sidePanel.open({ windowId: tab.windowId })
+    } else {
+      // Fallback: get current window if tab context is missing.
+      const win = await chrome.windows.getCurrent()
+      await chrome.sidePanel.open({ windowId: win.id! })
+    }
+  }
+}
+
 // ─── Icon pulse ───────────────────────────────────────────────────────────────
 
 /** Show a "capturing" badge on the toolbar icon while a save is in flight. */
@@ -171,13 +241,13 @@ async function requestExtraction(
   })
 }
 
-/** Shape pushed over the 'job-status' port after every Phase 1 save. */
+/** Shape pushed over the 'job-status' port after every Phase 1 save (and later M6 transitions). */
 type JobStatusPayload = {
   itemId: number
   jobId: number
   title: string
   item_type: string
-  status: 'pending_embedding'
+  status: 'pending_embedding' | 'indexed' | 'failed'
 }
 
 /**
@@ -403,6 +473,14 @@ const OFFSCREEN_KINDS = new Set([
   'db.jobs.complete',
   'db.jobs.fail',
   'db.items.clear',
+  // M4 — grid, pin, tags, focus
+  'db.items.list',
+  'db.items.listPinned',
+  'db.items.setPinned',
+  'db.items.addTag',
+  'db.items.removeTag',
+  'db.items.updatePlainText',
+  'db.items.getTags',
 ])
 
 chrome.runtime.onMessage.addListener((message: Envelope, sender, sendResponse) => {
