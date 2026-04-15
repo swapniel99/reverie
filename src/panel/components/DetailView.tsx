@@ -176,7 +176,19 @@ function VideoBody({ item }: { item: Item }) {
         {meta?.upload_date && (
           <>
             <dt class="text-text-tertiary">Uploaded</dt>
-            <dd class="text-text-primary">{meta.upload_date}</dd>
+            <dd class="text-text-primary">
+              {(() => {
+                try {
+                  return new Date(meta.upload_date!).toLocaleDateString(undefined, {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric',
+                  })
+                } catch {
+                  return meta.upload_date
+                }
+              })()}
+            </dd>
           </>
         )}
       </dl>

@@ -469,13 +469,43 @@ export function extractVideo(): VideoResult {
     return text || undefined
   })()
 
+  // When JSON-LD is stale, fall back to DOM elements for channel and upload date.
+  const channel_name = (() => {
+    const fromJsonLd = strVal(jsonLd, 'author') ?? strVal(jsonLd, 'creator')
+    if (fromJsonLd) return fromJsonLd
+    if (!isStaleByOgUrl) return undefined
+    return (
+      document
+        .querySelector(
+          'ytd-video-owner-renderer #channel-name a, ytd-channel-name yt-formatted-string a'
+        )
+        ?.textContent?.trim() || undefined
+    )
+  })()
+
+  const upload_date = (() => {
+    const fromJsonLd = strVal(jsonLd, 'uploadDate')
+    if (fromJsonLd) return fromJsonLd
+    if (!isStaleByOgUrl) return undefined
+    // YouTube renders the date in #info-strings or inside the #info row of #description-inner.
+    // Extract the date portion — it appears after the bullet separator or as a standalone string.
+    const infoText = document.querySelector('#info-strings, #date yt-formatted-string')?.textContent
+    if (infoText) {
+      // Try to parse a date from the info text (e.g. "16 Apr 2026" or "Premiered on 14 Apr 2026")
+      const cleaned = infoText.replace(/premiered on\s*/i, '').trim()
+      const parsed = new Date(cleaned)
+      if (!isNaN(parsed.getTime())) return parsed.toISOString().split('T')[0]
+    }
+    return undefined
+  })()
+
   const metadata: VideoMetadata = {
     ...buildCommonMeta(),
     schema_type: strVal(jsonLd, '@type') ?? 'VideoObject',
-    channel_name: strVal(jsonLd, 'author') ?? strVal(jsonLd, 'creator'),
+    channel_name,
     description,
     duration,
-    upload_date: strVal(jsonLd, 'uploadDate'),
+    upload_date,
     embed_url,
     video_tags,
   }
