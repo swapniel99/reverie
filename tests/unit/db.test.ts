@@ -164,6 +164,22 @@ describe('Repository.upsertTag', () => {
     const id = await repo.upsertTag('travel')
     expect(id).toBe(3)
   })
+
+  it('normalizes tag name to lowercase before inserting', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 5 }])
+    await repo.upsertTag('Travel')
+
+    const bind = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(bind[0]).toBe('travel')
+  })
+
+  it('trims whitespace from tag name before inserting', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>).mockResolvedValue([{ id: 6 }])
+    await repo.upsertTag('  books  ')
+
+    const bind = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(bind[0]).toBe('books')
+  })
 })
 
 // ─── Repository.enqueueJob ────────────────────────────────────────────────────
@@ -431,6 +447,22 @@ describe('Repository.listItems', () => {
     expect(sql).toContain('OFFSET 40')
   })
 
+  it('truncates float limit and offset to integers', async () => {
+    await repo.listItems({ limit: 20.9, offset: 10.1 })
+
+    const sql = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    expect(sql).toContain('LIMIT 20')
+    expect(sql).toContain('OFFSET 10')
+  })
+
+  it('omits LIMIT/OFFSET clauses when values are NaN or Infinity', async () => {
+    await repo.listItems({ limit: NaN, offset: Infinity })
+
+    const sql = (client.selectObjects as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    expect(sql).not.toContain('LIMIT')
+    expect(sql).not.toContain('OFFSET')
+  })
+
   it('returns the rows from selectObjects', async () => {
     const fakeItems = [
       { id: 1, title: 'A', item_type: 'article', status: 'indexed', pinned: 0 },
@@ -547,6 +579,23 @@ describe('Repository.addItemTag', () => {
     expect(tagsJsonUpdate).toBeDefined()
     const tagsJson = tagsJsonUpdate![1][0] as string
     expect(JSON.parse(tagsJson)).toEqual(['travel'])
+  })
+
+  it('normalizes mixed-case tag names to lowercase', async () => {
+    ;(client.selectObjects as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce([{ id: 7 }]) // upsertTag lookup
+      .mockResolvedValueOnce([{ name: 'travel' }]) // rebuildTagsJson
+
+    await repo.addItemTag(1, 'TRAVEL')
+
+    // The INSERT OR IGNORE into tags must receive the lowercased name
+    const execCalls = (client.exec as ReturnType<typeof vi.fn>).mock.calls
+    const tagInsert = execCalls.find(
+      (c: unknown[]) =>
+        typeof c[0] === 'string' && (c[0] as string).includes('INSERT OR IGNORE INTO tags')
+    )
+    expect(tagInsert).toBeDefined()
+    expect(tagInsert![1][0]).toBe('travel')
   })
 })
 

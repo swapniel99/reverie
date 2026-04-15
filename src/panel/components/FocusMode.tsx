@@ -16,6 +16,9 @@ export function FocusMode({ itemId, onBack, onSaved }: Props) {
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Track the most recent text value in a ref so handleBack can read it without
+  // capturing a stale closure (text state changes on every keystroke).
+  const textRef = useRef('')
 
   useEffect(() => {
     setLoading(true)
@@ -23,7 +26,9 @@ export function FocusMode({ itemId, onBack, onSaved }: Props) {
       .then((res) => {
         const item = res.payload as Item
         setTitle(item.title)
-        setText(item.plain_text ?? '')
+        const initial = item.plain_text ?? ''
+        setText(initial)
+        textRef.current = initial
       })
       .catch((err: Error) => console.error('[FocusMode] load failed:', err))
       .finally(() => {
@@ -53,6 +58,7 @@ export function FocusMode({ itemId, onBack, onSaved }: Props) {
   function handleInput(e: Event) {
     const value = (e.target as HTMLTextAreaElement).value
     setText(value)
+    textRef.current = value
     // Debounced auto-save after 2s of inactivity
     if (autoSaveTimer.current !== null) clearTimeout(autoSaveTimer.current)
     autoSaveTimer.current = setTimeout(() => void save(value), 2_000)
@@ -66,11 +72,23 @@ export function FocusMode({ itemId, onBack, onSaved }: Props) {
     }
   }
 
+  // Flush any pending auto-save before navigating away so keystrokes typed
+  // within the 2s debounce window are never silently dropped.
+  function handleBack() {
+    if (autoSaveTimer.current !== null) {
+      clearTimeout(autoSaveTimer.current)
+      autoSaveTimer.current = null
+      void save(textRef.current).then(() => onBack())
+    } else {
+      onBack()
+    }
+  }
+
   if (loading) {
     return (
       <div class="flex flex-col h-full">
         <header class="flex items-center gap-2 px-4 h-12 border-b border-border shrink-0">
-          <button onClick={onBack} class="text-sm text-text-secondary hover:text-text-primary">
+          <button onClick={handleBack} class="text-sm text-text-secondary hover:text-text-primary">
             ← Back
           </button>
           <span class="text-sm font-medium text-text-secondary">Focus Mode</span>
@@ -87,7 +105,7 @@ export function FocusMode({ itemId, onBack, onSaved }: Props) {
       {/* Header */}
       <header class="flex items-center gap-2 px-4 h-12 border-b border-border shrink-0 bg-bg">
         <button
-          onClick={onBack}
+          onClick={handleBack}
           class="text-sm text-text-secondary hover:text-text-primary transition-colors duration-fast ease-smooth shrink-0"
         >
           ← Back
@@ -115,7 +133,7 @@ export function FocusMode({ itemId, onBack, onSaved }: Props) {
         value={text}
         onInput={handleInput}
         onKeyDown={handleKeyDown}
-        placeholder="Write in plain text (Markdown supported)…"
+        placeholder="Write in plain text…"
         class="flex-1 w-full resize-none bg-bg text-text-primary text-sm font-mono
                leading-relaxed p-4 border-0 focus:outline-none"
         spellcheck={false}

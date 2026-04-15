@@ -269,10 +269,13 @@ export class Repository {
   // ── Tags ───────────────────────────────────────────────────────────────────
 
   async upsertTag(name: string): Promise<number> {
-    await this.client.exec('INSERT OR IGNORE INTO tags (name) VALUES (?)', [name])
+    // Always normalize to lowercase so "Travel" and "travel" can never become
+    // two separate tags (SQLite's default text comparison is case-sensitive).
+    const normalized = name.trim().toLowerCase()
+    await this.client.exec('INSERT OR IGNORE INTO tags (name) VALUES (?)', [normalized])
     const rows = await this.client.selectObjects<{ id: number }>(
-      'SELECT id FROM tags WHERE name = ? COLLATE NOCASE',
-      [name]
+      'SELECT id FROM tags WHERE name = ?',
+      [normalized]
     )
     return rows[0].id
   }
@@ -372,8 +375,16 @@ export class Repository {
     }
 
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
-    const limitClause = opts.limit !== undefined ? `LIMIT ${opts.limit}` : ''
-    const offsetClause = opts.offset !== undefined ? `OFFSET ${opts.offset}` : ''
+    // Use Math.trunc + Number.isFinite to prevent NaN/Infinity/float values from
+    // producing invalid SQL (LIMIT is interpolated, not a bind param).
+    const limitClause =
+      opts.limit !== undefined && Number.isFinite(opts.limit)
+        ? `LIMIT ${Math.trunc(opts.limit)}`
+        : ''
+    const offsetClause =
+      opts.offset !== undefined && Number.isFinite(opts.offset)
+        ? `OFFSET ${Math.trunc(opts.offset)}`
+        : ''
 
     return this.client.selectObjects<GridItem>(
       `SELECT id, title, item_type, status, pinned, source_url, tags_json,
@@ -426,10 +437,11 @@ export class Repository {
    * tags_json — all inside one transaction (Architecture Constraint #2).
    */
   async removeItemTag(itemId: number, tagName: string): Promise<void> {
+    const normalized = tagName.trim().toLowerCase()
     await this.client.transaction(async () => {
       const rows = await this.client.selectObjects<{ id: number }>(
-        'SELECT id FROM tags WHERE name = ? COLLATE NOCASE',
-        [tagName]
+        'SELECT id FROM tags WHERE name = ?',
+        [normalized]
       )
       if (rows.length === 0) return
       await this.client.exec('DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?', [

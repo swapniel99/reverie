@@ -162,21 +162,29 @@ function isListingPage(): boolean {
   // Any root-level homepage should be treated as a listing
   if (p === '/' || p === '/index.html' || p === '/home') return true
 
-  // Search and Category patterns are listings regardless of domain
+  // Search and Category patterns are listings regardless of domain.
+  // Match at segment boundaries only — /search must not match /research,
+  // /products must not match /product-details.
   const listingPatterns = [
     '/search',
     '/category',
     '/categories',
     '/collections',
     '/browse',
-    '/shop/',
+    '/shop',
     '/listing',
     '/tags',
     '/recipes',
     '/products',
     '/index',
   ]
-  if (listingPatterns.some((pattern) => p.toLowerCase().includes(pattern))) return true
+  const lp = p.toLowerCase()
+  if (
+    listingPatterns.some(
+      (pattern) => lp === pattern || lp.startsWith(pattern + '/') || lp.startsWith(pattern + '?')
+    )
+  )
+    return true
 
   // Common listing query params
   const lowHref = h.toLowerCase()

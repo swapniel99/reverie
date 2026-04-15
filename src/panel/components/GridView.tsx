@@ -29,15 +29,24 @@ const DATE_PRESETS: Array<{ value: DatePreset; label: string }> = [
   { value: 'month', label: 'This month' },
 ]
 
-const DATE_CUTOFFS: Record<DatePreset, number> = {
-  all: 0,
-  today: 86_400_000,
+const DATE_CUTOFFS: Partial<Record<DatePreset, number>> = {
   week: 7 * 86_400_000,
   month: 30 * 86_400_000,
 }
 
+function getDateCutoff(preset: DatePreset): number {
+  if (preset === 'all') return 0
+  if (preset === 'today') {
+    // Use local midnight so "today" matches the calendar day, not a rolling 24h window.
+    const d = new Date()
+    d.setHours(0, 0, 0, 0)
+    return d.getTime()
+  }
+  return Date.now() - (DATE_CUTOFFS[preset] ?? 0)
+}
+
 function applyFilters(items: GridItem[], filters: Filters): GridItem[] {
-  const cutoff = filters.datePreset === 'all' ? 0 : Date.now() - DATE_CUTOFFS[filters.datePreset]
+  const cutoff = getDateCutoff(filters.datePreset)
   return items.filter((item) => {
     if (item.pinned === 1) return false // pinned items shown in strip only
     if (filters.item_type !== null && item.item_type !== filters.item_type) return false

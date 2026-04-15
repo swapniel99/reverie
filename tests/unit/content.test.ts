@@ -366,6 +366,85 @@ describe('extractVideo', () => {
   })
 })
 
+// ─── extractVideo — SPA staleness guard ──────────────────────────────────────
+
+describe('extractVideo SPA staleness guard', () => {
+  beforeEach(() => {
+    clearHead()
+  })
+
+  it('ignores stale JSON-LD when YouTube thumbnail video ID does not match the URL', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=newVideoId',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'New Video Title'
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Old Video Title',
+      description: 'Old description',
+      thumbnailUrl: 'https://i.ytimg.com/vi/oldVideoId/maxresdefault.jpg',
+    })
+    const result = extractVideo()
+    // JSON-LD is from the previous video — title must fall back to document.title
+    expect(result.title).toBe('New Video Title')
+    expect(result.metadata.description).toBeUndefined()
+  })
+
+  it('uses JSON-LD when YouTube thumbnail video ID matches the URL', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+    })
+    document.title = 'Never Gonna Give You Up - YouTube'
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Never Gonna Give You Up',
+      description: 'Official music video',
+      thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg',
+    })
+    const result = extractVideo()
+    expect(result.title).toBe('Never Gonna Give You Up')
+    expect(result.metadata.description).toBe('Official music video')
+  })
+
+  it('ignores stale JSON-LD when name (>=10 chars) does not appear in document.title', () => {
+    vi.stubGlobal('location', {
+      href: 'https://example.com/video-page',
+      hostname: 'example.com',
+      pathname: '/video-page',
+    })
+    document.title = 'Brand New Video — Example'
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Completely Different Old Title',
+      description: 'Stale description',
+    })
+    const result = extractVideo()
+    // 'Completely Different' is not in 'Brand New Video — Example' → stale
+    expect(result.metadata.description).toBeUndefined()
+  })
+
+  it('uses JSON-LD when short name (<10 chars) cannot trigger title cross-check', () => {
+    vi.stubGlobal('location', {
+      href: 'https://example.com/clip',
+      hostname: 'example.com',
+      pathname: '/clip',
+    })
+    document.title = 'Something Else'
+    setJsonLd({
+      '@type': 'VideoObject',
+      name: 'Short', // < 10 chars, staleness check skipped
+      description: 'Brief clip',
+    })
+    const result = extractVideo()
+    // Too short to trigger the guard → JSON-LD is trusted
+    expect(result.metadata.description).toBe('Brief clip')
+  })
+})
+
 // ─── extractProduct ───────────────────────────────────────────────────────────
 
 describe('extractProduct', () => {

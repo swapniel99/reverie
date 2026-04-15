@@ -30,7 +30,7 @@ pnpm test tests/unit/port.test.ts
 pnpm test:e2e --grep "test name"
 ```
 
-> M0–M3 are complete. All commands above are available.
+> M0–M4 are complete. All commands above are available.
 
 **E2E prerequisite:** `pnpm test:e2e` runs against `dist/` — always run `pnpm build` first. Playwright uses `headless: false`; on Linux CI wrap with `xvfb-run`.
 
@@ -106,8 +106,15 @@ src/
     index.ts         # Content script — Readability extraction, DOMPurify, schema.org/OpenGraph parsing,
                      #   type detection, selection capture. Exports ExtractionResult (discriminated union)
                      #   and ContentRequest types used by the background ↔ content boundary.
-  panel/             # Side panel UI (Preact) — currently a debug scaffold (M1–M3 test buttons);
-                     #   production grid/detail/search UI comes in M4
+  panel/             # Side panel UI (Preact) — production grid/detail/search UI (M4)
+    App.tsx          # Root component — view router (grid/detail/focus), item state, job-status port
+    components/
+      GridView.tsx   # Masonry grid with filter bar (item_type, date preset) + pinned strip
+      ItemCard.tsx   # Individual grid card with status badge and pin toggle
+      DetailView.tsx # Full item detail — metadata, tags, pin, open-in-focus
+      FocusMode.tsx  # Distraction-free reading/editing of plain_text with save
+      TagEditor.tsx  # Inline tag add/remove used by DetailView
+      DebugPanel.tsx # Dev-only clear-all + raw DB dump (hidden in production builds)
   options/           # Options page — onboarding, model download, backup/restore, storage controls
   shared/
     envelope.ts      # Typed Envelope<T> — all inter-component messaging

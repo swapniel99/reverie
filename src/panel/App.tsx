@@ -60,6 +60,15 @@ export function App() {
     setLoading(true)
     refreshAll().finally(() => setLoading(false))
 
+    // Re-fetch when the panel becomes visible after being hidden — the service worker
+    // may have suspended while another tab was active, leaving the grid stale.
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'visible') {
+        void refreshAll()
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
     // Real-time job status updates via the 'job-status' port
     const statusPort = new StreamPort('job-status')
     statusPort.onMessage<JobStatusPayload>((msg) => {
@@ -99,6 +108,7 @@ export function App() {
     })
 
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       statusPort.disconnect()
       debugPort.disconnect()
     }
