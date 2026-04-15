@@ -79,7 +79,7 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: 'reverie-save-page',
-      title: 'Save Page to Reverie',
+      title: 'Save Page to Reverie (⌘⇧S)',
       contexts: ['page'],
     })
     chrome.contextMenus.create({
@@ -136,6 +136,16 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 chrome.action.onClicked.addListener((tab) => {
   if (tab.id !== undefined) {
     chrome.sidePanel.open({ tabId: tab.id })
+  }
+})
+
+// Listen for keyboard shortcuts defined in the manifest.
+chrome.commands.onCommand.addListener((command, tab) => {
+  console.log('[Reverie] Received command:', command)
+  if (command === 'save-page' && tab?.id !== undefined) {
+    handleSavePage(tab.id).catch((err: Error) =>
+      console.error('[Reverie] Keyboard save failed:', err)
+    )
   }
 })
 

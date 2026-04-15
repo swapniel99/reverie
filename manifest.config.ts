@@ -69,6 +69,15 @@ export default defineManifest({
       "object-src 'self'",
     ].join('; '),
   },
+  commands: {
+    'save-page': {
+      suggested_key: {
+        default: 'Ctrl+Shift+S',
+        mac: 'Command+Shift+S',
+      },
+      description: 'Save current page to Reverie',
+    },
+  },
   // COEP/COOP are valid Manifest V3 properties needed for cross-origin isolation;
   // @crxjs/vite-plugin type definitions have not been updated to include them yet.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

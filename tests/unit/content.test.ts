@@ -93,7 +93,11 @@ describe('isoDurationToSeconds (via extractVideo)', () => {
 describe('detectType', () => {
   beforeEach(() => {
     clearHead()
-    vi.stubGlobal('location', { href: 'https://example.com/', hostname: 'example.com' })
+    vi.stubGlobal('location', { 
+      href: 'https://example.com/item-detail', 
+      hostname: 'example.com',
+      pathname: '/item-detail'
+    })
   })
 
   it('returns "article" for schema.org Article type', () => {
@@ -133,15 +137,62 @@ describe('detectType', () => {
     expect(detectType()).toBe('video')
   })
 
-  it('returns "video" for youtube.com hostname heuristic', () => {
+  it('returns "video" for youtube.com watch URL', () => {
     vi.stubGlobal('location', {
       href: 'https://www.youtube.com/watch?v=abc',
       hostname: 'www.youtube.com',
+      pathname: '/watch',
     })
     expect(detectType()).toBe('video')
   })
 
-  it('returns "video" when a <video> element is present', () => {
+  it('returns "article" for youtube.com homepage even with preview <video> tag', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.youtube.com/',
+      hostname: 'www.youtube.com',
+      pathname: '/',
+    })
+    document.body.innerHTML = '<video src="preview.mp4"></video>'
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "article" for amazon.com homepage', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.amazon.com/',
+      hostname: 'www.amazon.com',
+      pathname: '/',
+    })
+    // Even if it has an "Add to Cart" button (e.g., in a hero section)
+    document.body.innerHTML = '<button id="add-to-cart-button">Add to Cart</button>'
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "article" for amazon.com search results', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.amazon.com/s?k=laptop',
+      hostname: 'www.amazon.com',
+      pathname: '/s',
+    })
+    document.body.innerHTML = '<button class="add-to-cart">Add to Cart</button>'
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "product" for amazon.com product detail page', () => {
+    vi.stubGlobal('location', {
+      href: 'https://www.amazon.com/Product-Name/dp/B000000',
+      hostname: 'www.amazon.com',
+      pathname: '/Product-Name/dp/B000000',
+    })
+    document.body.innerHTML = '<button id="add-to-cart-button">Add to Cart</button>'
+    expect(detectType()).toBe('product')
+  })
+
+  it('returns "video" when a <video> element is present on unknown domain', () => {
+    vi.stubGlobal('location', {
+      href: 'https://example.com/video-page',
+      hostname: 'example.com',
+      pathname: '/video-page',
+    })
     document.body.innerHTML = '<video src="clip.mp4"></video>'
     expect(detectType()).toBe('video')
   })
@@ -162,6 +213,53 @@ describe('detectType', () => {
       '@graph': [{ '@type': 'Recipe', name: 'Cake' }],
     })
     expect(detectType()).toBe('recipe')
+  })
+
+  it('returns "product" via Add to Cart button heuristic', () => {
+    vi.stubGlobal('location', { 
+      href: 'https://example.com/item', 
+      hostname: 'example.com',
+      pathname: '/item' 
+    })
+    document.body.innerHTML = '<button id="add-to-cart-button">Add to Basket</button>'
+    expect(detectType()).toBe('product')
+  })
+
+  it('returns "recipe" via keywords and headings heuristic', () => {
+    vi.stubGlobal('location', { 
+      href: 'https://example.com/recipe-item', 
+      hostname: 'example.com',
+      pathname: '/recipe-item' 
+    })
+    document.body.innerHTML = `
+      <h1>Beautiful Pasta Recipe</h1>
+      <div>
+        <h2>Ingredients</h2>
+        <ul><li>Pasta</li></ul>
+        <h2>Instructions</h2>
+        <p>Boil it.</p>
+      </div>
+    `
+    expect(detectType()).toBe('recipe')
+  })
+
+  it('returns "article" for vimeo.com homepage', () => {
+    vi.stubGlobal('location', {
+      href: 'https://vimeo.com/',
+      hostname: 'vimeo.com',
+      pathname: '/',
+    })
+    document.body.innerHTML = '<video src="hero.mp4"></video>'
+    expect(detectType()).toBe('article')
+  })
+
+  it('returns "video" for vimeo.com video URL', () => {
+    vi.stubGlobal('location', {
+      href: 'https://vimeo.com/12345678',
+      hostname: 'vimeo.com',
+      pathname: '/12345678',
+    })
+    expect(detectType()).toBe('video')
   })
 })
 
