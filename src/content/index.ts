@@ -254,7 +254,37 @@ export function extractArticle(): ArticleResult {
 }
 
 export function extractVideo(): VideoResult {
-  const jsonLd = findJsonLdByType('VideoObject') ?? {}
+  const rawJsonLd = findJsonLdByType('VideoObject') ?? {}
+
+  // SPA staleness guard: on pages like YouTube that use history.pushState navigation,
+  // location.href updates immediately but the JSON-LD VideoObject in the DOM may still
+  // reflect the previous video. Detect staleness via two cross-checks:
+  //
+  // 1. YouTube: thumbnailUrl contains the video ID (e.g. /vi/VIDEO_ID/). Compare with
+  //    the video ID in location.href — if they differ, the JSON-LD is from the old video.
+  // 2. General: if the JSON-LD name doesn't appear in document.title (which YouTube and
+  //    most SPAs update quickly), treat the JSON-LD as stale.
+  const isStaleJsonLd = (() => {
+    const jsonLdName = strVal(rawJsonLd, 'name')
+    if (!jsonLdName) return false // no JSON-LD at all, nothing to guard against
+
+    // Strategy 1: YouTube thumbnail URL video-ID cross-check
+    const ytCurrentId = location.href.match(/[?&]v=([\w-]+)/)?.[1]
+    if (ytCurrentId) {
+      const thumbnailUrl = strVal(rawJsonLd, 'thumbnailUrl')
+      const ytJsonLdId = thumbnailUrl?.match(/\/vi\/([\w-]+)\//)?.[1]
+      if (ytJsonLdId && ytJsonLdId !== ytCurrentId) return true
+    }
+
+    // Strategy 2: document.title cross-check (updates within ~100ms on SPA navigation)
+    const docTitle = document.title
+    if (docTitle && jsonLdName.length >= 10) {
+      return !docTitle.includes(jsonLdName.slice(0, 20))
+    }
+
+    return false
+  })()
+  const jsonLd = isStaleJsonLd ? {} : rawJsonLd
 
   // Try to build an embeddable URL (YouTube-specific for now)
   let embed_url: string | undefined
