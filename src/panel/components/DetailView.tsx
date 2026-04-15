@@ -44,6 +44,7 @@ function ArticleBody({ item }: { item: Item }) {
   if (item.cleaned_html) {
     const srcdoc = `<!doctype html><html><head>
 <meta charset="UTF-8">
+<base target="_blank">
 <style>
   body{font-family:system-ui,sans-serif;font-size:15px;line-height:1.7;
        color:#18181b;padding:16px;margin:0;word-wrap:break-word;}
@@ -56,7 +57,7 @@ function ArticleBody({ item }: { item: Item }) {
     return (
       <iframe
         srcdoc={srcdoc}
-        sandbox="allow-same-origin"
+        sandbox="allow-same-origin allow-popups"
         class="w-full border-0 bg-white rounded"
         style="height:500px"
         title="Article content"
