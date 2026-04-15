@@ -146,8 +146,38 @@ chrome.commands.onCommand.addListener((command, tab) => {
     handleSavePage(tab.id).catch((err: Error) =>
       console.error('[Reverie] Keyboard save failed:', err)
     )
+  } else if (command === 'toggle-panel') {
+    handleTogglePanel(tab).catch((err: Error) =>
+      console.error('[Reverie] Toggle panel failed:', err)
+    )
   }
 })
+
+// ─── Side panel toggle ────────────────────────────────────────────────────────
+
+/** Open or close the side panel. */
+async function handleTogglePanel(tab?: chrome.tabs.Tab): Promise<void> {
+  // If we have an active port to the panel, it's likely open.
+  const isPanelOpen = activePorts.has('job-status') || activePorts.has('debug')
+
+  if (isPanelOpen) {
+    // Tell the panel to close itself.
+    broadcastPort('job-status', {
+      id: crypto.randomUUID(),
+      kind: 'panel.close',
+      payload: {},
+    })
+  } else {
+    // Open the side panel for the current window.
+    if (tab?.windowId !== undefined) {
+      await chrome.sidePanel.open({ windowId: tab.windowId })
+    } else {
+      // Fallback: get current window if tab context is missing.
+      const win = await chrome.windows.getCurrent()
+      await chrome.sidePanel.open({ windowId: win.id! })
+    }
+  }
+}
 
 // ─── Icon pulse ───────────────────────────────────────────────────────────────
 

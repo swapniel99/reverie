@@ -77,6 +77,13 @@ export default defineManifest({
       },
       description: 'Save current page to Reverie',
     },
+    'toggle-panel': {
+      suggested_key: {
+        default: 'Ctrl+Shift+L',
+        mac: 'Command+Shift+L',
+      },
+      description: 'Open or close the Reverie side panel',
+    },
   },
   // COEP/COOP are valid Manifest V3 properties needed for cross-origin isolation;
   // @crxjs/vite-plugin type definitions have not been updated to include them yet.

@@ -72,6 +72,10 @@ export function App() {
     // Real-time job status updates via the 'job-status' port
     const statusPort = new StreamPort('job-status')
     statusPort.onMessage<JobStatusPayload>((msg) => {
+      if (msg.kind === 'panel.close') {
+        window.close()
+        return
+      }
       if (msg.kind !== 'job.status') return
       const { itemId, status, title, item_type } = msg.payload
 
