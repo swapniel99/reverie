@@ -190,14 +190,20 @@ async function persistPhase1(item: InsertItem): Promise<{ itemId: number; jobId:
   const port = chrome.runtime.connect({ name: 'offscreen-persist' })
 
   return new Promise((resolve, reject) => {
+    let settled = false
+
     const timer = setTimeout(() => {
       port.disconnect()
-      reject(new Error('[Reverie] persistPhase1 port timeout'))
+      if (!settled) {
+        settled = true
+        reject(new Error('[Reverie] persistPhase1 port timeout'))
+      }
     }, 30_000)
 
     port.onMessage.addListener(
       (response: { ok: boolean; result: { itemId: number; jobId: number }; error: string }) => {
         clearTimeout(timer)
+        settled = true
         port.disconnect()
 
         if (response.ok) {
@@ -210,7 +216,10 @@ async function persistPhase1(item: InsertItem): Promise<{ itemId: number; jobId:
 
     port.onDisconnect.addListener(() => {
       clearTimeout(timer)
-      reject(new Error('[Reverie] persistPhase1 port disconnected unexpectedly'))
+      if (!settled) {
+        settled = true
+        reject(new Error('[Reverie] persistPhase1 port disconnected unexpectedly'))
+      }
     })
 
     port.postMessage({
@@ -272,6 +281,13 @@ async function handleSaveImage(tabId: number, imageUrl: string): Promise<void> {
       item_type: item.item_type,
       status: 'pending_embedding',
     })
+  } catch (err: unknown) {
+    console.error('[Reverie] Save image failed:', err)
+    broadcastPort('debug', {
+      id: crypto.randomUUID(),
+      kind: 'debug.error',
+      payload: { message: `Save image error: ${(err as Error).message}` },
+    })
   } finally {
     clearBadge(tabId)
   }
@@ -291,6 +307,13 @@ async function handleSaveHighlight(tabId: number): Promise<void> {
       title: item.title,
       item_type: item.item_type,
       status: 'pending_embedding',
+    })
+  } catch (err: unknown) {
+    console.error('[Reverie] Save highlight failed:', err)
+    broadcastPort('debug', {
+      id: crypto.randomUUID(),
+      kind: 'debug.error',
+      payload: { message: `Save highlight error: ${(err as Error).message}` },
     })
   } finally {
     clearBadge(tabId)

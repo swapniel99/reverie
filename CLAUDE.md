@@ -100,8 +100,12 @@ src/
     db.ts            # DatabaseClient (Worker bridge) + Repository (typed data access)
     sqlite-worker.ts # Dedicated Web Worker — runs SQLite Wasm via OPFS sync access handles
     thumbnail-store.ts  # IndexedDB helper for image/video thumbnail blobs
-  content/           # Content scripts — DOM scraping, Readability extraction, context menu hooks
-  panel/             # Side panel UI (Preact) — search, grid, detail view, Focus Mode, Top of Mind
+  content/
+    index.ts         # Content script — Readability extraction, DOMPurify, schema.org/OpenGraph parsing,
+                     #   type detection, selection capture. Exports ExtractionResult (discriminated union)
+                     #   and ContentRequest types used by the background ↔ content boundary.
+  panel/             # Side panel UI (Preact) — currently a debug scaffold (M1–M3 test buttons);
+                     #   production grid/detail/search UI comes in M4
   options/           # Options page — onboarding, model download, backup/restore, storage controls
   shared/
     envelope.ts      # Typed Envelope<T> — all inter-component messaging
@@ -109,6 +113,8 @@ src/
     port.ts          # StreamPort class — consumer-side chrome.runtime.Port wrapper for streaming events
     constants.ts     # Model ID, embedding dimension, quantization — read from schema_meta, never hardcoded
     schema.ts        # SQLite schema and migration runner
+    metadata.ts      # Per-type metadata shapes (ArticleMetadata, ImageMetadata, etc.) stored as
+                     #   items.metadata_json. Phase 2 fields (dominant_colors, clip_labels) are also here.
 tests/
   unit/              # Vitest unit tests (mocked chrome APIs; no real browser)
   e2e/               # Playwright tests (require a real Chrome profile)
@@ -152,7 +158,7 @@ Use `sendMessage<TResponse, TPayload>(kind, payload, options?)` from `shared/mes
 **Persistent ports** are used for critical operations that must survive service worker suspension:
 - **Phase 1 persistence** — `src/background/index.ts` calls `persistPhase1()` which opens a named port (`'offscreen-persist'`) to the offscreen document. The offscreen document's `onConnect` listener (in `src/offscreen/index.ts`) receives the `db.phase1.save` message through the port and executes an atomic transaction. This is critical because content extraction can take 2–3 seconds, causing the service worker to suspend; a one-shot message would fail when the port closes.
 
-**Streaming events** (job progress, model download) use `chrome.runtime.Port` via the `StreamPort` class in `shared/port.ts`. Connect from a page (panel, options) with `new StreamPort(name)` — the service worker's `chrome.runtime.onConnect` handler manages the other end.
+**Streaming events** (job progress, model download) use `chrome.runtime.Port` via the `StreamPort` class in `shared/port.ts`. Connect from a page (panel, options) with `new StreamPort(name)` — the service worker's `chrome.runtime.onConnect` handler manages the other end. To push an event from the service worker to an open port, call `broadcastPort(name, envelope)` exported from `src/background/index.ts`.
 
 ## Storage Tiers
 

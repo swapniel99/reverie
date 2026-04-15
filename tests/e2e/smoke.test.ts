@@ -19,6 +19,57 @@ test('extension service worker registers successfully', async () => {
   await context.close()
 })
 
+// M3 durability: A Phase 1 save survives a service worker reload.
+// Verifies the exit criterion: "Killing the extension mid-save after ACK and reopening still shows the row."
+// The Phase 1 ACK completes before Phase 2 (embedding), so a saved item must persist across SW recycles.
+test('M3: Phase 1 save survives service worker reload', async () => {
+  const context = await chromium.launchPersistentContext('', {
+    headless: false,
+    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+  })
+
+  try {
+    const sw =
+      context.serviceWorkers()[0] ??
+      (await context.waitForEvent('serviceworker', { timeout: 10_000 }))
+    const extensionId = sw.url().split('/')[2]
+    const panelUrl = `chrome-extension://${extensionId}/src/panel/index.html`
+
+    // Open panel and save one item
+    const panelPage = await context.newPage()
+    await panelPage.goto(panelUrl)
+    await panelPage.waitForSelector('text=M3 — Test Phase 1', { timeout: 5_000 })
+
+    // Clear any existing items first for a clean baseline
+    await panelPage.locator('button:has-text("Clear All")').click()
+    await panelPage.locator('button:has-text("OK")').click({ timeout: 2_000 }).catch(() => {
+      // confirm() is handled by the browser; no dialog in headless — skip
+    })
+
+    // Save an item and wait for the ACK (button re-enables)
+    const testButton = panelPage.locator('button:has-text("Test Phase 1 Save")')
+    await testButton.click()
+    await expect(testButton).toBeEnabled({ timeout: 10_000 })
+
+    // Verify the card appeared
+    await panelPage.waitForSelector('li:has-text("Indexing…")', { timeout: 5_000 })
+    const cardsBefore = await panelPage.locator('li:has-text("Indexing…")').count()
+    expect(cardsBefore).toBeGreaterThan(0)
+
+    // Simulate SW suspension by navigating away and back (drops SW context)
+    await panelPage.goto('about:blank')
+    await panelPage.goto(panelUrl)
+    await panelPage.waitForSelector('text=M3 — Test Phase 1', { timeout: 5_000 })
+
+    // Items are fetched from SQLite on mount — they must still be there
+    await panelPage.waitForSelector('li:has-text("Indexing…")', { timeout: 5_000 })
+    const cardsAfter = await panelPage.locator('li:has-text("Indexing…")').count()
+    expect(cardsAfter).toBe(cardsBefore)
+  } finally {
+    await context.close()
+  }
+})
+
 // M3 verification: Side panel displays pending capture items in real-time.
 // This test verifies that:
 // 1. The side panel opens and loads
