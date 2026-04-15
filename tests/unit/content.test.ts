@@ -464,7 +464,7 @@ describe('extractVideo SPA staleness guard', () => {
     expect(result.metadata.description).toBeUndefined()
   })
 
-  it('falls back to yt-attributed-string description text when og: tags are stale', () => {
+  it('falls back to #description-inner DOM text (minus info row) when og: tags are stale', () => {
     vi.stubGlobal('location', {
       href: 'https://www.youtube.com/watch?v=newVideoId',
       hostname: 'www.youtube.com',
@@ -478,15 +478,20 @@ describe('extractVideo SPA staleness guard', () => {
     })
     setMeta('og:url', 'https://www.youtube.com/watch?v=oldVideoId')
     setMeta('og:description', 'Old description from og:description')
-    // Simulate the YouTube DOM description body (ytd-text-inline-expander > yt-attributed-string)
-    const expander = document.createElement('ytd-text-inline-expander')
-    const attrStr = document.createElement('yt-attributed-string')
-    attrStr.textContent = 'Fresh description body text only'
-    expander.appendChild(attrStr)
-    document.body.appendChild(expander)
+    // Simulate YouTube's #description-inner: info row + actual description text
+    const container = document.createElement('div')
+    container.id = 'description-inner'
+    const infoRow = document.createElement('yt-formatted-string')
+    infoRow.id = 'info'
+    infoRow.textContent = '24M views · 9 Mar 2017'
+    const descText = document.createElement('span')
+    descText.textContent = 'Fresh description body text only'
+    container.appendChild(infoRow)
+    container.appendChild(descText)
+    document.body.appendChild(container)
     const result = extractVideo()
     expect(result.metadata.description).toBe('Fresh description body text only')
-    expander.remove()
+    container.remove()
   })
 
   it('uses og:title when JSON-LD is stale but og:url matches current video', () => {

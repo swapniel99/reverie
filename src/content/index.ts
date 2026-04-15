@@ -450,23 +450,23 @@ export function extractVideo(): VideoResult {
   // og:description and JSON-LD together, so if og:url shows the previous video ID,
   // og:description is also stale and must be skipped.
   // When og: tags are stale, fall back to the rendered description text in the DOM.
-  // YouTube's description body lives in yt-attributed-string inside the expander;
-  // the broader #description-inner also contains views/date/channel UI chrome so
-  // we target the narrower element first to avoid that noise.
+  // We clone #description-inner, remove the view-count/date info element that leads it,
+  // then take the remaining text content which is the actual description body.
   const description = (() => {
     const fromJsonLd = strVal(jsonLd, 'description')
     if (fromJsonLd) return fromJsonLd
     if (!isStaleByOgUrl) return getMeta('og:description') ?? getMeta('description')
-    // Stale og: tags — scrape the description body directly from the rendered DOM.
-    // Try the most specific selector first (just the text content block), then fall back.
-    const fromDom =
-      document
-        .querySelector(
-          'ytd-structured-description-content-renderer yt-attributed-string, ' +
-            'ytd-text-inline-expander yt-attributed-string'
-        )
-        ?.textContent?.trim() || undefined
-    return fromDom
+    // Stale og: tags — scrape from the rendered DOM.
+    const container = document.querySelector('#description-inner')
+    if (!container) return undefined
+    const clone = container.cloneNode(true) as Element
+    // Remove the views/date info row that YouTube renders at the top of #description-inner
+    clone.querySelector('#info, yt-formatted-string#info, [id="info"]')?.remove()
+    // Strip UI labels that appear at the bottom
+    const text = clone.textContent
+      ?.replace(/\s*(Show more|Show less|Transcript|More)\s*$/gi, '')
+      .trim()
+    return text || undefined
   })()
 
   const metadata: VideoMetadata = {
