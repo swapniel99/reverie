@@ -25,11 +25,11 @@ export function DebugPanel({ onCleared }: Props) {
   }
 
   return (
-    <details class="text-xs">
+    <details class="relative text-xs">
       <summary class="cursor-pointer text-text-tertiary hover:text-text-secondary select-none">
         Debug
       </summary>
-      <div class="mt-2 p-2 space-y-2 rounded bg-surface-raised border border-border">
+      <div class="absolute right-0 top-full z-50 mt-2 w-48 p-2 space-y-2 rounded-lg bg-surface-raised border border-border shadow-xl">
         <button
           onClick={() => void handleClearAll()}
           disabled={busy}
