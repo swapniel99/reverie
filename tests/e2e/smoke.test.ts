@@ -42,9 +42,12 @@ test('M3: Phase 1 save survives service worker reload', async () => {
 
     // Clear any existing items first for a clean baseline
     await panelPage.locator('button:has-text("Clear All")').click()
-    await panelPage.locator('button:has-text("OK")').click({ timeout: 2_000 }).catch(() => {
-      // confirm() is handled by the browser; no dialog in headless — skip
-    })
+    await panelPage
+      .locator('button:has-text("OK")')
+      .click({ timeout: 2_000 })
+      .catch(() => {
+        // confirm() is handled by the browser; no dialog in headless — skip
+      })
 
     // Save an item and wait for the ACK (button re-enables)
     const testButton = panelPage.locator('button:has-text("Test Phase 1 Save")')
