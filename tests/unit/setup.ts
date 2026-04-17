@@ -8,5 +8,6 @@ vi.stubGlobal('chrome', {
   runtime: {
     onMessage: { addListener: vi.fn() },
     onConnect: { addListener: vi.fn() },
+    getURL: vi.fn((path: string) => `chrome-extension://test/${path}`),
   },
 })

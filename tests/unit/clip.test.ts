@@ -45,6 +45,11 @@ vi.mock('@huggingface/transformers', () => {
       data,
       dims,
     })),
+    env: {
+      backends: {
+        onnx: { wasm: { numThreads: 1, wasmPaths: '' } },
+      },
+    },
   }
 })
 

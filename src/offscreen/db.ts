@@ -488,6 +488,14 @@ export class Repository {
     return rows.map((r) => r.name)
   }
 
+  /** Return all indexed embeddings for bootstrapping the in-memory vector index. */
+  async loadIndexedEmbeddings(): Promise<Array<{ id: number; embedding: Uint8Array }>> {
+    return this.client.selectObjects<{ id: number; embedding: Uint8Array }>(
+      `SELECT id, embedding FROM items WHERE status = 'indexed' AND embedding IS NOT NULL`,
+      []
+    )
+  }
+
   /** Update plain_text for Focus Mode write-back. Single-row write. */
   async updatePlainText(id: number, text: string): Promise<void> {
     await this.client.exec('UPDATE items SET plain_text = ?, updated_at = ? WHERE id = ?', [

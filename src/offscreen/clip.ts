@@ -12,9 +12,18 @@ import {
   CLIPVisionModelWithProjection,
   RawImage,
   Tensor,
+  env,
   type PreTrainedTokenizer,
   type ProgressInfo,
 } from '@huggingface/transformers'
+
+// ORT falls back to jsdelivr CDN when it can't locate its WASM/MJS files, which
+// violates MV3 CSP (script-src 'self'). Point wasmPaths to the extension root so
+// ORT loads from the bundled copies in public/ instead of the CDN.
+if (env.backends.onnx.wasm) {
+  env.backends.onnx.wasm.numThreads = 1
+  env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL('/')
+}
 import {
   DEFAULT_MODEL_VERSION,
   DEFAULT_QUANTIZATION,

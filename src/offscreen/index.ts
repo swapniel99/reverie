@@ -10,6 +10,7 @@ import { DatabaseClient, Repository } from './db'
 import type { InsertItem, ListItemOptions } from './db'
 import { loadClip, encodeText, encodeImage, getBackend, isLoaded } from './clip'
 import { executeJob, type JobRow } from './job-executor'
+import { bootstrapVectorIndex } from './vector-index'
 
 // ─── Item update helper ───────────────────────────────────────────────────────
 
@@ -50,9 +51,14 @@ const repo = new Repository(dbClient)
 // any db.* messages. The promise is awaited in handleMessage for those kinds.
 const dbReady = dbClient.ready()
 
-dbReady.catch((err: Error) => {
-  console.error('[Offscreen] DB init failed:', err)
-})
+dbReady
+  .then(async () => {
+    const rows = await repo.loadIndexedEmbeddings()
+    bootstrapVectorIndex(rows)
+  })
+  .catch((err: Error) => {
+    console.error('[Offscreen] DB init failed:', err)
+  })
 
 // ─── Message router ───────────────────────────────────────────────────────────
 

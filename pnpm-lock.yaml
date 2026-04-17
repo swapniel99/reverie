@@ -23,9 +23,6 @@ importers:
       flexsearch:
         specifier: ^0.8.212
         version: 0.8.212
-      hnswlib-wasm:
-        specifier: ^0.8.2
-        version: 0.8.2
       preact:
         specifier: ^10.24.3
         version: 10.29.1
@@ -1352,9 +1349,6 @@ packages:
   he@1.2.0:
     resolution: {integrity: sha512-F/1DnUGPopORZi0ni+CvrCgHQ5FyEAHRLSApuYWMmrbSwoN2Mn/7k+Gl38gJnR7yyDZk6WLXwiGod1JOWNDKGw==}
     hasBin: true
-
-  hnswlib-wasm@0.8.2:
-    resolution: {integrity: sha512-qEgKETj4rMOYRA1esP0bxVosw9Wrz5S/HvjI2FBWOXG5rf5/Es4OoEWGVvztFihDNU5if61l6QGhW5ILtt+PqA==}
 
   ignore@5.3.2:
     resolution: {integrity: sha512-hsBTNUqQTDwkWtcdYI2i06Y/nUBEsNEDJKjWdigLvegy8kDuJAS8uRlpkkcQpyEXL0Z/pjDy5HBmMjRCJ2gq+g==}
@@ -3167,8 +3161,6 @@ snapshots:
       function-bind: 1.1.2
 
   he@1.2.0: {}
-
-  hnswlib-wasm@0.8.2: {}
 
   ignore@5.3.2: {}
 

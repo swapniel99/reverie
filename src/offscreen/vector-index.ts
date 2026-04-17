@@ -1,124 +1,110 @@
-// HNSW vector index wrapper using hnswlib-wasm.
-// Cosine distance, 512-dim embeddings.
-// Persistence via hnswlib-wasm's IDBFS (Emscripten's IndexedDB filesystem).
+// Flat (brute-force) vector index for cosine similarity search.
+//
+// CLIP embeddings are L2-normalized, so cosine similarity == dot product.
+// Search time: O(n·d). At 10k items × 512 dims ≈ 5–15ms on CPU — within the 150ms budget.
+//
+// Source of truth: SQLite items.embedding column.
+// This in-memory store is rebuilt from SQLite on each offscreen wake-up via
+// bootstrapVectorIndex(). No separate OPFS persistence needed.
+//
+// ── WebGPU upgrade path ──────────────────────────────────────────────────────
+// When the corpus grows beyond ~50k items the CPU dot-product loop will approach
+// the 150ms p95 budget. To upgrade:
+//   1. Request a GPUDevice (reuse the one from clip.ts if available).
+//   2. Upload the embedding matrix as a GPUBuffer (N × 512 × 4 bytes).
+//   3. Dispatch a compute shader: each workgroup computes one dot-product row.
+//   4. Read back the score buffer, partial-sort for top-k on CPU.
+//   5. Keep a "dirty" flag; re-upload the buffer lazily after mutations.
+//   6. Fall back to this CPU path when WebGPU is unavailable.
+// The public API (addVector / updateVector / searchVectors) stays identical,
+// so the swap is a drop-in replacement inside this file.
 
-import { loadHnswlib, waitForFileSystemInitalized, syncFileSystem } from 'hnswlib-wasm'
-import type { HnswlibModule, HierarchicalNSW } from 'hnswlib-wasm'
 import { DEFAULT_EMBEDDING_DIM } from '../shared/constants'
 
-const HNSW_FILENAME = '/hnsw_index.bin'
-const INITIAL_MAX_ELEMENTS = 10_000
-const RESIZE_THRESHOLD = 0.9
-const FLUSH_DEBOUNCE_MS = 10_000
-const FLUSH_MUTATION_THRESHOLD = 50
+// ─── State ────────────────────────────────────────────────────────────────────
 
-let hnswModule: HnswlibModule | null = null
-let index: HierarchicalNSW | null = null
-let mutationCount = 0
-let flushTimer: ReturnType<typeof setTimeout> | null = null
-let initPromise: Promise<void> | null = null
+const store = new Map<number, Float32Array>()
+let dim = DEFAULT_EMBEDDING_DIM
+let ready = false
 
-async function getModule(): Promise<HnswlibModule> {
-  if (hnswModule) return hnswModule
-  hnswModule = await loadHnswlib('IDBFS')
-  await waitForFileSystemInitalized()
-  return hnswModule
-}
+// ─── Lifecycle ────────────────────────────────────────────────────────────────
 
 export function initVectorIndex(embeddingDim = DEFAULT_EMBEDDING_DIM): Promise<void> {
-  if (index?.isIndexInitialized()) return Promise.resolve()
-  if (initPromise) return initPromise
-
-  initPromise = (async () => {
-    try {
-      const lib = await getModule()
-      // Pass empty autoSaveFilename — persist manually via writeIndex
-      index = new lib.HierarchicalNSW('cosine', embeddingDim, '')
-
-      const fileExists = lib.EmscriptenFileSystemManager.checkFileExists(HNSW_FILENAME)
-      if (fileExists) {
-        const loaded = await index.readIndex(HNSW_FILENAME, INITIAL_MAX_ELEMENTS * 2)
-        if (!loaded) index.initIndex(INITIAL_MAX_ELEMENTS, 16, 200, 100)
-      } else {
-        index.initIndex(INITIAL_MAX_ELEMENTS, 16, 200, 100)
-      }
-    } finally {
-      initPromise = null
-    }
-  })()
-
-  return initPromise
+  dim = embeddingDim
+  ready = true
+  return Promise.resolve()
 }
 
-export function addVector(itemId: number, embedding: Float32Array): void {
-  if (!index?.isIndexInitialized()) throw new Error('[VectorIndex] Not initialized')
-
-  const count = index.getCurrentCount()
-  const max = index.getMaxElements()
-  if (count >= max * RESIZE_THRESHOLD) {
-    index.resizeIndex(max * 2)
+/**
+ * Bulk-load indexed embeddings from SQLite rows on offscreen startup.
+ * Call once after dbReady resolves; addVector/updateVector maintain the store thereafter.
+ */
+export function bootstrapVectorIndex(rows: Array<{ id: number; embedding: Uint8Array }>): void {
+  for (const row of rows) {
+    store.set(row.id, uint8ToFloat32(row.embedding))
   }
+  ready = true
+}
 
-  index.addPoint(embedding, itemId, false)
-  schedulePersist()
+// ─── Mutations ────────────────────────────────────────────────────────────────
+
+export function addVector(itemId: number, embedding: Float32Array): void {
+  store.set(itemId, embedding)
 }
 
 export function updateVector(itemId: number, embedding: Float32Array): void {
-  if (!index?.isIndexInitialized()) throw new Error('[VectorIndex] Not initialized')
-
-  const usedLabels = index.getUsedLabels()
-  if (usedLabels.includes(itemId)) {
-    index.markDelete(itemId)
-  }
-
-  const count = index.getCurrentCount()
-  const max = index.getMaxElements()
-  if (count >= max * RESIZE_THRESHOLD) {
-    index.resizeIndex(max * 2)
-  }
-
-  // replaceDeleted: true lets the deleted slot be reused
-  index.addPoint(embedding, itemId, true)
-  schedulePersist()
+  store.set(itemId, embedding)
 }
 
+export function removeVector(itemId: number): void {
+  store.delete(itemId)
+}
+
+// ─── Search ───────────────────────────────────────────────────────────────────
+
+/**
+ * Return the ids of the k nearest neighbors by cosine similarity.
+ * Embeddings must be L2-normalized (CLIP output is always normalized).
+ */
 export function searchVectors(embedding: Float32Array, k: number): number[] {
-  if (!index?.isIndexInitialized()) return []
-  const count = index.getCurrentCount()
-  if (count === 0) return []
-  const result = index.searchKnn(embedding, Math.min(k, count), undefined)
-  return result.neighbors
+  if (store.size === 0) return []
+  const actualK = Math.min(k, store.size)
+
+  // Compute all dot products, then partial-sort to find top-k.
+  const scores: Array<[number, number]> = new Array(store.size)
+  let i = 0
+  for (const [id, vec] of store) {
+    scores[i++] = [id, dotProduct(embedding, vec, dim)]
+  }
+  scores.sort((a, b) => b[1] - a[1])
+  return scores.slice(0, actualK).map(([id]) => id)
 }
+
+// ─── Introspection ────────────────────────────────────────────────────────────
 
 export function getVectorCount(): number {
-  return index?.getCurrentCount() ?? 0
+  return store.size
 }
 
 export function isVectorIndexReady(): boolean {
-  return index?.isIndexInitialized() ?? false
+  return ready
 }
 
-export async function persistVectorIndex(): Promise<void> {
-  if (!index?.isIndexInitialized()) return
-  await index.writeIndex(HNSW_FILENAME)
-  await syncFileSystem('write')
+// No-op: embeddings are durably stored in SQLite.
+// The store is rebuilt from SQLite on each offscreen document wake-up.
+export async function persistVectorIndex(): Promise<void> {}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function dotProduct(a: Float32Array, b: Float32Array, length: number): number {
+  let sum = 0
+  for (let i = 0; i < length; i++) sum += a[i] * b[i]
+  return sum
 }
 
-function schedulePersist(): void {
-  mutationCount++
-  if (mutationCount >= FLUSH_MUTATION_THRESHOLD) {
-    mutationCount = 0
-    if (flushTimer) {
-      clearTimeout(flushTimer)
-      flushTimer = null
-    }
-    persistVectorIndex().catch((e: Error) => console.error('[VectorIndex] Flush failed:', e))
-    return
-  }
-  if (flushTimer) clearTimeout(flushTimer)
-  flushTimer = setTimeout(() => {
-    mutationCount = 0
-    flushTimer = null
-    persistVectorIndex().catch((e: Error) => console.error('[VectorIndex] Flush failed:', e))
-  }, FLUSH_DEBOUNCE_MS)
+function uint8ToFloat32(bytes: Uint8Array): Float32Array {
+  // Copy into a fresh aligned buffer to avoid byteOffset alignment issues.
+  const buf = new ArrayBuffer(bytes.byteLength)
+  new Uint8Array(buf).set(bytes)
+  return new Float32Array(buf)
 }
