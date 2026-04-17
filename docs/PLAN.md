@@ -103,6 +103,7 @@ Goal: CLIP loaded and encoding in the offscreen document, behind the right backe
 - [x] Model download flow: `clip-download` Chrome runtime Port streams `ProgressInfo` events to caller; weights cached via Cache API; CSP-allowlisted origin only.
 - [x] Warm-start check: `loadClip()` is idempotent — returns immediately if same model version already loaded.
 - [x] `clip.encodeText` and `clip.encodeImage` exposed through the typed message bus (`clip.encodeText`, `clip.encodeImage`, `clip.load`, `clip.status` kinds). Returns `Float32Array`. `TEXT_MAX_LENGTH` read from `schema_meta` via `constants.ts`.
+- [x] Inline title editing in `DetailView` for all item types — click title to edit, Enter/blur to save, Escape to cancel. Propagates to grid via `onTitleChange` callback. Reembedding on title change deferred to M6.
 - [ ] Settings page surfaces the selected backend and measured cold/warm start. *(deferred to M6 or M9)*
 
 **Exit criteria:** an ad-hoc "embed this text" test call returns a d-dim vector in < 80 ms warm on the reference device; cold start banner works; no network calls outside the allowlisted CDN (asserted by a Puppeteer network audit).
@@ -119,6 +120,7 @@ Goal: pending items become searchable, and failures are survivable.
 - [ ] FlexSearch over `title + plain_text + tags`, persisted to OPFS on the same debounced schedule.
 - [ ] Retry with exponential backoff (`2^attempts * 1s`, cap 5 attempts), then `status='failed'` with manual retry UI.
 - [ ] Startup recovery: items stuck in `pending_embedding` with no `jobs` row get a fresh job enqueued.
+- [ ] Title edits (from M5 inline edit) must enqueue a `reindex` job so the embedding reflects the updated title. `db.items.update` handler in offscreen should detect `title` in the fields diff and enqueue if item is already `indexed`.
 - [ ] Crash test: `chrome.runtime.reload()` mid-embed; verify resumption on next wake.
 - [ ] *(Optional)* AI description summarisation: run a small quantized text model (e.g. `Qwen2.5-0.5B` or `Phi-3-mini` via Transformers.js) during Phase 2 on descriptions longer than ~500 chars. Store the summary in `metadata_json.description_summary`; display the summary in the detail card, raw description in the full detail view. Runs in the same offscreen worker as CLIP, no additional lifecycle needed.
 
