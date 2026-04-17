@@ -6,6 +6,9 @@ import manifest from './manifest.config'
 export default defineConfig({
   plugins: [preact(), crx({ manifest })],
   build: {
+    // Transformers.js (~480 kB minified) makes the offscreen chunk exceed 500 kB.
+    // This is expected for an ML extension — suppress the noise.
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
       // Offscreen document is created programmatically — not declared in the manifest —
       // so we bundle it as an explicit rollup input.
