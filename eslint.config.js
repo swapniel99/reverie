@@ -16,6 +16,6 @@ export default tseslint.config(
     },
   },
   {
-    ignores: ['dist/**', 'node_modules/**', 'jina_example.js'],
+    ignores: ['dist/**', 'node_modules/**'],
   }
 )
