@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { sendMessage } from '../../shared/messaging'
 import type { Item, ItemType } from '../../offscreen/db'
 import type {
@@ -333,6 +333,7 @@ type Props = {
   onOpenFocus: (itemId: number) => void
   onPinChange: (itemId: number, pinned: boolean) => void
   onTagsChange: (itemId: number, newTags: string[]) => void
+  onTitleChange?: (itemId: number, newTitle: string) => void
 }
 
 export function DetailView({
@@ -342,11 +343,15 @@ export function DetailView({
   onOpenFocus,
   onPinChange,
   onTagsChange,
+  onTitleChange,
 }: Props) {
   const [item, setItem] = useState<Item | null>(null)
   const [tags, setTags] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [pinBusy, setPinBusy] = useState(false)
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
+  const titleInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     setLoading(true)
@@ -393,6 +398,30 @@ export function DetailView({
     onTagsChange(itemId, next)
   }
 
+  function startEditTitle() {
+    if (!item) return
+    setTitleDraft(item.title)
+    setEditingTitle(true)
+    setTimeout(() => titleInputRef.current?.select(), 0)
+  }
+
+  async function commitTitle() {
+    const trimmed = titleDraft.trim()
+    if (!trimmed || !item || trimmed === item.title) {
+      setEditingTitle(false)
+      return
+    }
+    setItem((prev) => (prev ? { ...prev, title: trimmed } : prev))
+    onTitleChange?.(itemId, trimmed)
+    setEditingTitle(false)
+    await sendMessage('db.items.update', { id: itemId, fields: { title: trimmed } })
+  }
+
+  function handleTitleKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Enter') commitTitle()
+    if (e.key === 'Escape') setEditingTitle(false)
+  }
+
   if (loading) {
     return (
       <div class="flex flex-col h-full">
@@ -436,7 +465,24 @@ export function DetailView({
         >
           ← Back
         </button>
-        <span class="flex-1 truncate text-sm font-medium text-text-primary">{item.title}</span>
+        {editingTitle ? (
+          <input
+            ref={titleInputRef}
+            value={titleDraft}
+            onInput={(e) => setTitleDraft((e.target as HTMLInputElement).value)}
+            onBlur={commitTitle}
+            onKeyDown={handleTitleKeyDown}
+            class="flex-1 min-w-0 text-sm font-medium text-text-primary bg-surface border border-accent rounded px-1 py-0.5 outline-none"
+          />
+        ) : (
+          <button
+            onClick={startEditTitle}
+            title="Edit title"
+            class="flex-1 min-w-0 text-left truncate text-sm font-medium text-text-primary hover:text-accent transition-colors duration-fast"
+          >
+            {item.title}
+          </button>
+        )}
         <div class="flex items-center gap-1 shrink-0">
           <button
             onClick={handleTogglePin}

@@ -150,6 +150,11 @@ export function App() {
     )
   }
 
+  // Called by DetailView when title is edited
+  function handleTitleChange(itemId: number, newTitle: string) {
+    setItems((prev) => prev.map((i) => (i.id === itemId ? { ...i, title: newTitle } : i)))
+  }
+
   // Called by FocusMode when plain_text is saved
   function handleFocusSaved(itemId: number, newText: string) {
     // The grid card doesn't display plain_text so no grid update needed,
@@ -210,6 +215,7 @@ export function App() {
             onOpenFocus={goToFocus}
             onPinChange={handlePinChange}
             onTagsChange={handleTagsChange}
+            onTitleChange={handleTitleChange}
           />
         )}
         {view.kind === 'focus' && (

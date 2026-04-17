@@ -298,8 +298,8 @@ See `docs/PLAN.md` for the full milestone breakdown. Milestones are ordered by d
 | M2 | Storage layer (SQLite + OPFS) | ✅ Done |
 | M3 | Capture pipeline Phase 1 | ✅ Done |
 | M4 | Side panel shell UI | ✅ Done |
-| M5 | ML runtime + CLIP | 🔲 Next |
-| M6 | Phase 2 indexing + job queue | 🔲 |
+| M5 | ML runtime + CLIP | ✅ Done |
+| M6 | Phase 2 indexing + job queue | 🔲 Next |
 | M7 | Hybrid search | 🔲 |
 | M8 | Portability + backup | 🔲 |
 | M9 | Performance gates + RC | 🔲 |

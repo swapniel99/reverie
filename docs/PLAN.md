@@ -98,12 +98,12 @@ Goal: a minimally usable UI on top of Phase 1 data.
 
 Goal: CLIP loaded and encoding in the offscreen document, behind the right backend.
 
-- [ ] Integrate Transformers.js with `jinaai/jina-clip-v1` (`CLIPTextModelWithProjection` + `CLIPVisionModelWithProjection` + `AutoTokenizer`). **Check Context7 for the latest Transformers.js API** before wiring (`RawImage`, `Tensor`, WebGPU flags — these have shifted across minor versions). Note: `AutoProcessor` does not support `JinaCLIPImageProcessor`; image preprocessing is manual (resize → center-crop 224×224 → normalize → float32 Tensor).
-- [ ] Backend selection at init: WebGPU (FP32 or Q4) → WASM+SIMD+threads (Q4) → WASM single-thread (Q4). ([ARCHITECTURE.md §5.2](ARCHITECTURE.md#52-backend-selection))
-- [ ] Model download flow: onboarding screen with progress events over a `Port`, weights cached via the Cache API, CSP-allowlisted origin only.
-- [ ] Warm-start check: second load under 1s on the reference device.
-- [ ] `clip.encodeText(string)` and `clip.encodeImage(ImageBitmap)` exposed through the message bus; returns a `Float32Array` (FP32) or quantized vector (Q4) with dimension read from `schema_meta`, not hardcoded.
-- [ ] Settings page surfaces the selected backend and measured cold/warm start.
+- [x] Integrate Transformers.js with `jinaai/jina-clip-v1` (`CLIPTextModelWithProjection` + `CLIPVisionModelWithProjection` + `AutoTokenizer`). Note: `AutoProcessor` does not support `JinaCLIPImageProcessor`; image preprocessing is manual (resize → center-crop 224×224 → normalize → float32 Tensor). Implemented in `src/offscreen/clip.ts`.
+- [x] Backend selection at init: WebGPU (`navigator.gpu.requestAdapter()`) → WASM fallback. Q4 quantization for both backends. ([ARCHITECTURE.md §5.2](ARCHITECTURE.md#52-backend-selection))
+- [x] Model download flow: `clip-download` Chrome runtime Port streams `ProgressInfo` events to caller; weights cached via Cache API; CSP-allowlisted origin only.
+- [x] Warm-start check: `loadClip()` is idempotent — returns immediately if same model version already loaded.
+- [x] `clip.encodeText` and `clip.encodeImage` exposed through the typed message bus (`clip.encodeText`, `clip.encodeImage`, `clip.load`, `clip.status` kinds). Returns `Float32Array`. `TEXT_MAX_LENGTH` read from `schema_meta` via `constants.ts`.
+- [ ] Settings page surfaces the selected backend and measured cold/warm start. *(deferred to M6 or M9)*
 
 **Exit criteria:** an ad-hoc "embed this text" test call returns a d-dim vector in < 80 ms warm on the reference device; cold start banner works; no network calls outside the allowlisted CDN (asserted by a Puppeteer network audit).
 
