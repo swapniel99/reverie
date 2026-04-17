@@ -112,7 +112,7 @@ src/
     components/
       GridView.tsx   # Masonry grid with filter bar (item_type, date preset) + pinned strip
       ItemCard.tsx   # Individual grid card with status badge and pin toggle
-      DetailView.tsx # Full item detail — metadata, tags, pin, open-in-focus
+      DetailView.tsx # Full item detail — metadata, tags, pin, open-in-focus, inline title edit (all item types)
       FocusMode.tsx  # Distraction-free reading/editing of plain_text with save
       TagEditor.tsx  # Inline tag add/remove used by DetailView
       DebugPanel.tsx # Dev-only clear-all + raw DB dump (hidden in production builds)
