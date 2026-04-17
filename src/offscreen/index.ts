@@ -113,8 +113,8 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
         fields: Parameters<Repository['updateItem']>[1]
       }
 
-      if ('title' in fields) {
-        // If title is changing, enqueue reindex if item is already indexed
+      if ('title' in fields || 'plain_text' in fields) {
+        // If title or plain_text is changing, enqueue reindex if item is already indexed
         await dbClient.transaction(async () => {
           const rows = await dbClient.selectObjects<{ status: string }>(
             'SELECT status FROM items WHERE id = ?',

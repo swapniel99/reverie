@@ -120,7 +120,7 @@ Goal: pending items become searchable, and failures are survivable.
 - [x] FlexSearch over `title + plain_text + tags`, persisted to OPFS on the same debounced schedule.
 - [x] Retry with exponential backoff (`2^attempts * 1s`, cap 5 attempts), then `status='failed'` with manual retry UI.
 - [x] Startup recovery: items stuck in `pending_embedding` with no `jobs` row get a fresh job enqueued.
-- [x] Title edits (from M5 inline edit) must enqueue a `reindex` job so the embedding reflects the updated title. `db.items.update` handler in offscreen should detect `title` in the fields diff and enqueue if item is already `indexed`.
+- [x] Title and plain_text edits must enqueue a `reindex` job so the embedding reflects the updates. `db.items.update` handler in offscreen should detect `title` or `plain_text` in the fields diff and enqueue if item is already `indexed`.
 - [ ] Crash test: `chrome.runtime.reload()` mid-embed; verify resumption on next wake. *(manual QA gate)*
 - [ ] *(Optional)* AI description summarisation: deferred to M9.
 
