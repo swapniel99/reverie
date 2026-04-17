@@ -59,6 +59,7 @@ export default defineManifest({
     'unlimitedStorage',
     'scripting',
     'activeTab',
+    'alarms',
   ],
 
   host_permissions: ['<all_urls>'],

@@ -44,9 +44,10 @@ type Props = {
   item: GridItem
   onOpen: () => void
   onPin: () => void
+  onRetry?: () => void
 }
 
-export function ItemCard({ item, onOpen, onPin }: Props) {
+export function ItemCard({ item, onOpen, onPin, onRetry }: Props) {
   const tags = parseTags(item.tags_json)
   const host = domain(item.source_url)
   const pinned = item.pinned === 1
@@ -70,9 +71,17 @@ export function ItemCard({ item, onOpen, onPin }: Props) {
             </span>
           )}
           {item.status === 'failed' && (
-            <span class="rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-medium text-error animate-badge-in">
-              Failed
-            </span>
+            <button
+              onClick={(e) => {
+                e.stopPropagation()
+                onRetry?.()
+              }}
+              class="rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-medium text-error animate-badge-in
+                     hover:bg-red-500/30 transition-colors duration-fast ease-smooth"
+              title="Retry indexing"
+            >
+              Failed — Retry
+            </button>
           )}
           <button
             onClick={(e) => {

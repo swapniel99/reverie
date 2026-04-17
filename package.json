@@ -21,6 +21,8 @@
     "@mozilla/readability": "^0.6.0",
     "@sqlite.org/sqlite-wasm": "3.51.2-build8",
     "dompurify": "^3.4.0",
+    "flexsearch": "^0.8.212",
+    "hnswlib-wasm": "^0.8.2",
     "preact": "^10.24.3"
   },
   "pnpm": {
@@ -35,6 +37,7 @@
     "@preact/preset-vite": "^2.8.2",
     "@types/chrome": "^0.0.277",
     "@types/dompurify": "^3.2.0",
+    "@types/flexsearch": "^0.7.42",
     "@types/node": "^20.17.0",
     "autoprefixer": "^10.4.20",
     "eslint": "^9.14.0",

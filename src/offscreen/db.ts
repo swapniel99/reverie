@@ -319,6 +319,29 @@ export class Repository {
     await this.client.exec('DELETE FROM jobs WHERE id = ?', [id])
   }
 
+  /** Items stuck in pending_embedding with no corresponding jobs row. */
+  async listOrphanedPendingItems(): Promise<{ id: number }[]> {
+    return this.client.selectObjects<{ id: number }>(
+      `SELECT id FROM items
+       WHERE status = 'pending_embedding'
+         AND id NOT IN (SELECT item_id FROM jobs)`
+    )
+  }
+
+  /**
+   * Reset a failed item to pending_embedding and enqueue a fresh embed job.
+   * Atomic: both writes succeed or both roll back.
+   */
+  async retryFailedItem(itemId: number): Promise<number> {
+    return this.client.transaction(async () => {
+      await this.client.exec(
+        `UPDATE items SET status = 'pending_embedding', retry_count = retry_count + 1, updated_at = ? WHERE id = ?`,
+        [Date.now(), itemId]
+      )
+      return this.enqueueJob(itemId, 'embed')
+    })
+  }
+
   async failJob(id: number, error: string): Promise<void> {
     // Read current attempts so we can compute exponential backoff in JS
     // (SQLite has no pow() function).

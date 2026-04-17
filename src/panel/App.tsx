@@ -155,6 +155,18 @@ export function App() {
     setItems((prev) => prev.map((i) => (i.id === itemId ? { ...i, title: newTitle } : i)))
   }
 
+  // Called by ItemCard retry button on failed items
+  async function handleRetry(itemId: number) {
+    try {
+      await sendMessage('db.jobs.retry', { itemId })
+      setItems((prev) =>
+        prev.map((i) => (i.id === itemId ? { ...i, status: 'pending_embedding' } : i))
+      )
+    } catch (err) {
+      console.error('[Panel] Retry failed:', err)
+    }
+  }
+
   // Called by FocusMode when plain_text is saved
   function handleFocusSaved(itemId: number, newText: string) {
     // The grid card doesn't display plain_text so no grid update needed,
@@ -205,6 +217,7 @@ export function App() {
             onFiltersChange={setFilters}
             onOpenDetail={goToDetail}
             onPin={handlePin}
+            onRetry={handleRetry}
           />
         )}
         {view.kind === 'detail' && (

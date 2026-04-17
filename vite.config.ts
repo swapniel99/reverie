@@ -21,6 +21,6 @@ export default defineConfig({
   // to resolve the .wasm binary, which only works correctly when the package is loaded
   // as-is rather than through Vite's optimiser.
   optimizeDeps: {
-    exclude: ['@sqlite.org/sqlite-wasm'],
+    exclude: ['@sqlite.org/sqlite-wasm', 'hnswlib-wasm'],
   },
 })

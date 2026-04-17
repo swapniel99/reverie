@@ -128,7 +128,16 @@ chrome.runtime.onInstalled.addListener(() => {
       contexts: ['page'],
     })
   })
+
+  // Set up periodic alarm for job recovery (survives SW suspension)
+  chrome.alarms.create('reverie-job-dispatch', { periodInMinutes: 1 })
+
   console.log('[Reverie] Extension installed.')
+})
+
+// Resume any pending jobs on SW wake-up
+chrome.runtime.onStartup.addListener(() => {
+  void dispatchPendingJobs()
 })
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -322,6 +331,7 @@ async function handleSavePage(tabId: number): Promise<void> {
       item_type: item.item_type,
       status: 'pending_embedding',
     })
+    void dispatchPendingJobs()
   } catch (err: unknown) {
     console.error('[Reverie] Save page failed:', err)
     broadcastPort('debug', {
@@ -351,6 +361,7 @@ async function handleSaveImage(tabId: number, imageUrl: string): Promise<void> {
       item_type: item.item_type,
       status: 'pending_embedding',
     })
+    void dispatchPendingJobs()
   } catch (err: unknown) {
     console.error('[Reverie] Save image failed:', err)
     broadcastPort('debug', {
@@ -378,6 +389,7 @@ async function handleSaveHighlight(tabId: number): Promise<void> {
       item_type: item.item_type,
       status: 'pending_embedding',
     })
+    void dispatchPendingJobs()
   } catch (err: unknown) {
     console.error('[Reverie] Save highlight failed:', err)
     broadcastPort('debug', {
@@ -418,6 +430,7 @@ async function handleCaptureScreenshot(tab: chrome.tabs.Tab): Promise<void> {
       item_type: item.item_type,
       status: 'pending_embedding',
     })
+    void dispatchPendingJobs()
   } finally {
     clearBadge(tab.id)
   }
@@ -486,6 +499,8 @@ const OFFSCREEN_KINDS = new Set([
   'clip.status',
   'clip.encodeText',
   'clip.encodeImage',
+  // M6 — Phase 2 job retry (panel-initiated)
+  'db.jobs.retry',
 ])
 
 chrome.runtime.onMessage.addListener((message: Envelope, sender, sendResponse) => {
@@ -507,7 +522,17 @@ async function routeMessage(
   if (OFFSCREEN_KINDS.has(message.kind)) {
     await ensureOffscreenDocument()
     // Tag the envelope so the offscreen listener accepts it and other listeners skip it.
-    return chrome.runtime.sendMessage({ ...message, target: 'offscreen' })
+    const result: Envelope = await chrome.runtime.sendMessage({
+      ...message,
+      target: 'offscreen',
+    })
+
+    // After a successful retry, kick off job processing immediately
+    if (message.kind === 'db.jobs.retry' && result) {
+      void dispatchPendingJobs()
+    }
+
+    return result
   }
 
   if (message.kind === 'content.echo') {
@@ -554,3 +579,94 @@ chrome.runtime.onConnect.addListener((port) => {
 export function broadcastPort(name: string, message: Envelope): void {
   activePorts.get(name)?.postMessage(message)
 }
+
+// ─── Job dispatcher (M6) ─────────────────────────────────────────────────────
+
+/** Send a message directly to the offscreen document, bypassing routeMessage. */
+async function callOffscreen(kind: string, payload: unknown): Promise<Envelope> {
+  await ensureOffscreenDocument()
+  return chrome.runtime.sendMessage({
+    id: crypto.randomUUID(),
+    kind,
+    target: 'offscreen',
+    payload,
+  }) as Promise<Envelope>
+}
+
+let isDispatching = false
+
+/**
+ * Process all due jobs one at a time.
+ * Handles startup recovery (orphaned pending items), then dispatches embed/reindex jobs.
+ * Each job has a 30s timeout; on failure the job is backed off and retried later.
+ */
+export async function dispatchPendingJobs(): Promise<void> {
+  if (isDispatching) return
+  isDispatching = true
+
+  try {
+    // Startup recovery: re-enqueue items stuck in pending_embedding with no jobs row
+    await callOffscreen('job.recoverOrphans', null).catch((e: Error) =>
+      console.warn('[Reverie] recoverOrphans failed:', e)
+    )
+
+    while (true) {
+      const jobsResp = await callOffscreen('db.jobs.nextDue', { limit: 1 })
+      const jobs = jobsResp?.payload as Array<{
+        id: number
+        item_id: number
+        kind: string
+        attempts: number
+      }>
+      if (!jobs?.length) break
+
+      const job = jobs[0]
+
+      try {
+        const result = await Promise.race<Envelope>([
+          callOffscreen('job.execute', job),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('[Dispatcher] 30s timeout')), 30_000)
+          ),
+        ])
+
+        const { itemId, item_type, title } = result?.payload as {
+          itemId: number
+          item_type: string
+          title: string
+        }
+        broadcastPort('job-status', {
+          id: crypto.randomUUID(),
+          kind: 'job.status',
+          payload: { itemId, jobId: job.id, title, item_type, status: 'indexed' },
+        })
+      } catch (err: unknown) {
+        const errMsg = (err as Error).message
+        console.error('[Reverie] Job', job.id, 'failed:', errMsg)
+        await callOffscreen('db.jobs.fail', { id: job.id, error: errMsg }).catch(() => {})
+        broadcastPort('job-status', {
+          id: crypto.randomUUID(),
+          kind: 'job.status',
+          payload: {
+            itemId: job.item_id,
+            jobId: job.id,
+            title: '',
+            item_type: '',
+            status: 'failed',
+          },
+        })
+      }
+    }
+  } catch (err) {
+    console.error('[Reverie] dispatchPendingJobs error:', err)
+  } finally {
+    isDispatching = false
+  }
+}
+
+// Periodic alarm fires every minute to resume any stalled jobs after SW restart
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === 'reverie-job-dispatch') {
+    void dispatchPendingJobs()
+  }
+})

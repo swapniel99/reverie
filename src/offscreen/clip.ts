@@ -137,6 +137,11 @@ export function getBackend(): ClipBackend | null {
   return selectedBackend
 }
 
+/** Returns the model version loaded, or null if not yet loaded. */
+export function getLoadedModelVersion(): string | null {
+  return loadedModelVersion
+}
+
 /** Returns true if models are ready for inference. */
 export function isLoaded(): boolean {
   return tokenizer !== null && textModel !== null && visionModel !== null

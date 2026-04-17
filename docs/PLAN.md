@@ -114,15 +114,15 @@ Goal: CLIP loaded and encoding in the offscreen document, behind the right backe
 
 Goal: pending items become searchable, and failures are survivable.
 
-- [ ] Job dispatcher in the service worker: on wake-up, scan `jobs WHERE next_run_at <= now AND attempts < 5`, dispatch in FIFO order with a 30s response timeout.
-- [ ] Offscreen job executor: load item, prepare embedding text via title + excerpt strategy ([ARCHITECTURE.md §5.4](ARCHITECTURE.md#54-text-preparation-for-embedding)), compute embedding, update `items.embedding` + `items.embedding_model_version` + `status='indexed'`, delete the `jobs` row — all in one transaction. ([ARCHITECTURE.md §4](ARCHITECTURE.md#4-indexing-pipeline))
-- [ ] HNSW via `hnswlib-wasm` with cosine distance, persisted as an OPFS blob, debounced flush (10 s idle or 50 mutations).
-- [ ] FlexSearch over `title + plain_text + tags`, persisted to OPFS on the same debounced schedule.
-- [ ] Retry with exponential backoff (`2^attempts * 1s`, cap 5 attempts), then `status='failed'` with manual retry UI.
-- [ ] Startup recovery: items stuck in `pending_embedding` with no `jobs` row get a fresh job enqueued.
-- [ ] Title edits (from M5 inline edit) must enqueue a `reindex` job so the embedding reflects the updated title. `db.items.update` handler in offscreen should detect `title` in the fields diff and enqueue if item is already `indexed`.
-- [ ] Crash test: `chrome.runtime.reload()` mid-embed; verify resumption on next wake.
-- [ ] *(Optional)* AI description summarisation: run a small quantized text model (e.g. `Qwen2.5-0.5B` or `Phi-3-mini` via Transformers.js) during Phase 2 on descriptions longer than ~500 chars. Store the summary in `metadata_json.description_summary`; display the summary in the detail card, raw description in the full detail view. Runs in the same offscreen worker as CLIP, no additional lifecycle needed.
+- [x] Job dispatcher in the service worker: on wake-up, scan `jobs WHERE next_run_at <= now AND attempts < 5`, dispatch in FIFO order with a 30s response timeout.
+- [x] Offscreen job executor: load item, prepare embedding text via title + excerpt strategy ([ARCHITECTURE.md §5.4](ARCHITECTURE.md#54-text-preparation-for-embedding)), compute embedding, update `items.embedding` + `items.embedding_model_version` + `status='indexed'`, delete the `jobs` row — all in one transaction. ([ARCHITECTURE.md §4](ARCHITECTURE.md#4-indexing-pipeline))
+- [x] HNSW via `hnswlib-wasm` with cosine distance, persisted via IDBFS, debounced flush (10 s idle or 50 mutations).
+- [x] FlexSearch over `title + plain_text + tags`, persisted to OPFS on the same debounced schedule.
+- [x] Retry with exponential backoff (`2^attempts * 1s`, cap 5 attempts), then `status='failed'` with manual retry UI.
+- [x] Startup recovery: items stuck in `pending_embedding` with no `jobs` row get a fresh job enqueued.
+- [x] Title edits (from M5 inline edit) must enqueue a `reindex` job so the embedding reflects the updated title. `db.items.update` handler in offscreen should detect `title` in the fields diff and enqueue if item is already `indexed`.
+- [ ] Crash test: `chrome.runtime.reload()` mid-embed; verify resumption on next wake. *(manual QA gate)*
+- [ ] *(Optional)* AI description summarisation: deferred to M9.
 
 **Exit criteria:** 100 mixed items save, embed, and land in both indexes; killing the offscreen document mid-embed results in an automatic retry after reload; failed-state card shows a retry button.
 

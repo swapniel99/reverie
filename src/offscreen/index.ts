@@ -9,6 +9,7 @@ import type { Envelope } from '../shared/envelope'
 import { DatabaseClient, Repository } from './db'
 import type { InsertItem, ListItemOptions } from './db'
 import { loadClip, encodeText, encodeImage, getBackend, isLoaded } from './clip'
+import { executeJob, type JobRow } from './job-executor'
 
 // ─── Database initialisation ──────────────────────────────────────────────────
 
@@ -111,7 +112,29 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
         id: number
         fields: Parameters<Repository['updateItem']>[1]
       }
-      await repo.updateItem(itemId, fields)
+
+      if ('title' in fields) {
+        // If title is changing, enqueue reindex if item is already indexed
+        await dbClient.transaction(async () => {
+          const rows = await dbClient.selectObjects<{ status: string }>(
+            'SELECT status FROM items WHERE id = ?',
+            [itemId]
+          )
+          await repo.updateItem(itemId, fields)
+          if (rows[0]?.status === 'indexed' && !('status' in fields)) {
+            const existing = await dbClient.selectObjects<{ id: number }>(
+              `SELECT id FROM jobs WHERE item_id = ? AND kind = 'reindex'`,
+              [itemId]
+            )
+            if (existing.length === 0) {
+              await repo.enqueueJob(itemId, 'reindex')
+            }
+          }
+        })
+      } else {
+        await repo.updateItem(itemId, fields)
+      }
+
       return { id: message.id, kind: 'db.items.update.response', payload: null }
     }
 
@@ -249,6 +272,35 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
         kind: 'clip.encodeImage.response',
         payload: { embedding: Array.from(embedding) },
       }
+    }
+
+    // ── M6 — Phase 2 job execution ────────────────────────────────────────────
+
+    case 'job.execute': {
+      await dbReady
+      const job = message.payload as JobRow
+      const result = await executeJob(job, repo, dbClient)
+      return { id: message.id, kind: 'job.execute.response', payload: result }
+    }
+
+    case 'job.recoverOrphans': {
+      await dbReady
+      const orphans = await repo.listOrphanedPendingItems()
+      for (const item of orphans) {
+        await repo.enqueueJob(item.id, 'embed')
+      }
+      return {
+        id: message.id,
+        kind: 'job.recoverOrphans.response',
+        payload: { recovered: orphans.length },
+      }
+    }
+
+    case 'db.jobs.retry': {
+      await dbReady
+      const { itemId } = message.payload as { itemId: number }
+      const jobId = await repo.retryFailedItem(itemId)
+      return { id: message.id, kind: 'db.jobs.retry.response', payload: { jobId } }
     }
 
     default:
