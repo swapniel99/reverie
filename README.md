@@ -70,7 +70,7 @@ Under active development. See [`docs/PLAN.md`](docs/PLAN.md) for the milestone r
 | M3 | Capture pipeline Phase 1 | ✅ Done |
 | M4 | Side panel shell UI | ✅ Done |
 | M5 | ML runtime + CLIP | ✅ Done |
-| M6 | Phase 2 indexing + job queue | 🔲 Next |
-| M7 | Hybrid search | 🔲 |
+| M6 | Phase 2 indexing + job queue | ✅ Done |
+| M7 | Hybrid search | 🔲 Next |
 | M8 | Portability + backup | 🔲 |
 | M9 | Performance gates + RC | 🔲 |

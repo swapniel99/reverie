@@ -11,6 +11,36 @@ import type { InsertItem, ListItemOptions } from './db'
 import { loadClip, encodeText, encodeImage, getBackend, isLoaded } from './clip'
 import { executeJob, type JobRow } from './job-executor'
 
+// ─── Item update helper ───────────────────────────────────────────────────────
+
+export async function applyItemUpdate(
+  itemId: number,
+  fields: Parameters<Repository['updateItem']>[1],
+  repo: Repository,
+  dbClient: DatabaseClient
+): Promise<void> {
+  if ('title' in fields || 'plain_text' in fields) {
+    await dbClient.transaction(async () => {
+      const rows = await dbClient.selectObjects<{ status: string }>(
+        'SELECT status FROM items WHERE id = ?',
+        [itemId]
+      )
+      await repo.updateItem(itemId, fields)
+      if (rows[0]?.status === 'indexed' && !('status' in fields)) {
+        const existing = await dbClient.selectObjects<{ id: number }>(
+          `SELECT id FROM jobs WHERE item_id = ? AND kind = 'reindex'`,
+          [itemId]
+        )
+        if (existing.length === 0) {
+          await repo.enqueueJob(itemId, 'reindex')
+        }
+      }
+    })
+  } else {
+    await repo.updateItem(itemId, fields)
+  }
+}
+
 // ─── Database initialisation ──────────────────────────────────────────────────
 
 const dbClient = new DatabaseClient()
@@ -112,29 +142,7 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
         id: number
         fields: Parameters<Repository['updateItem']>[1]
       }
-
-      if ('title' in fields || 'plain_text' in fields) {
-        // If title or plain_text is changing, enqueue reindex if item is already indexed
-        await dbClient.transaction(async () => {
-          const rows = await dbClient.selectObjects<{ status: string }>(
-            'SELECT status FROM items WHERE id = ?',
-            [itemId]
-          )
-          await repo.updateItem(itemId, fields)
-          if (rows[0]?.status === 'indexed' && !('status' in fields)) {
-            const existing = await dbClient.selectObjects<{ id: number }>(
-              `SELECT id FROM jobs WHERE item_id = ? AND kind = 'reindex'`,
-              [itemId]
-            )
-            if (existing.length === 0) {
-              await repo.enqueueJob(itemId, 'reindex')
-            }
-          }
-        })
-      } else {
-        await repo.updateItem(itemId, fields)
-      }
-
+      await applyItemUpdate(itemId, fields, repo, dbClient)
       return { id: message.id, kind: 'db.items.update.response', payload: null }
     }
 
