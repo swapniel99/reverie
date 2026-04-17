@@ -481,6 +481,11 @@ const OFFSCREEN_KINDS = new Set([
   'db.items.removeTag',
   'db.items.updatePlainText',
   'db.items.getTags',
+  // M5 — CLIP inference
+  'clip.load',
+  'clip.status',
+  'clip.encodeText',
+  'clip.encodeImage',
 ])
 
 chrome.runtime.onMessage.addListener((message: Envelope, sender, sendResponse) => {

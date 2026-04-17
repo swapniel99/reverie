@@ -8,6 +8,7 @@
 import type { Envelope } from '../shared/envelope'
 import { DatabaseClient, Repository } from './db'
 import type { InsertItem, ListItemOptions } from './db'
+import { loadClip, encodeText, encodeImage, getBackend, isLoaded } from './clip'
 
 // ─── Database initialisation ──────────────────────────────────────────────────
 
@@ -39,18 +40,40 @@ chrome.runtime.onMessage.addListener((message: Envelope, _sender, sendResponse) 
 
 // Handle persistent port connections (for operations that survive service worker suspension)
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== 'offscreen-persist') return
+  if (port.name === 'offscreen-persist') {
+    port.onMessage.addListener(async (message: Envelope) => {
+      try {
+        await dbReady
+        const response = await handleMessage(message as Envelope)
+        port.postMessage({ ok: true, result: response.payload })
+      } catch (err: unknown) {
+        console.error('[Offscreen] Port message handler error:', err)
+        port.postMessage({ ok: false, error: (err as Error).message })
+      }
+    })
+    return
+  }
 
-  port.onMessage.addListener(async (message: Envelope) => {
-    try {
-      await dbReady
-      const response = await handleMessage(message as Envelope)
-      port.postMessage({ ok: true, result: response.payload })
-    } catch (err: unknown) {
-      console.error('[Offscreen] Port message handler error:', err)
-      port.postMessage({ ok: false, error: (err as Error).message })
-    }
-  })
+  // 'clip-download' port: caller sends { modelVersion? } and receives progress events.
+  if (port.name === 'clip-download') {
+    port.onMessage.addListener(async (message: { modelVersion?: string }) => {
+      try {
+        await loadClip({
+          modelVersion: message.modelVersion,
+          onProgress: (event) => {
+            try {
+              port.postMessage({ ok: true, progress: event })
+            } catch {
+              // Port may have been disconnected by the caller.
+            }
+          },
+        })
+        port.postMessage({ ok: true, done: true, backend: getBackend() })
+      } catch (err: unknown) {
+        port.postMessage({ ok: false, error: (err as Error).message })
+      }
+    })
+  }
 })
 
 async function handleMessage(message: Envelope): Promise<Envelope> {
@@ -190,6 +213,42 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
       const { id: itemId } = message.payload as { id: number }
       const tags = await repo.getItemTags(itemId)
       return { id: message.id, kind: 'db.items.getTags.response', payload: tags }
+    }
+
+    // ── M5 — CLIP inference ───────────────────────────────────────────────────
+
+    case 'clip.load': {
+      const { modelVersion } = (message.payload ?? {}) as { modelVersion?: string }
+      await loadClip({ modelVersion })
+      return { id: message.id, kind: 'clip.load.response', payload: { backend: getBackend() } }
+    }
+
+    case 'clip.status': {
+      return {
+        id: message.id,
+        kind: 'clip.status.response',
+        payload: { loaded: isLoaded(), backend: getBackend() },
+      }
+    }
+
+    case 'clip.encodeText': {
+      const { text, maxLength } = message.payload as { text: string; maxLength?: number }
+      const embedding = await encodeText(text, maxLength)
+      return {
+        id: message.id,
+        kind: 'clip.encodeText.response',
+        payload: { embedding: Array.from(embedding) },
+      }
+    }
+
+    case 'clip.encodeImage': {
+      const { imageUrl } = message.payload as { imageUrl: string }
+      const embedding = await encodeImage(imageUrl)
+      return {
+        id: message.id,
+        kind: 'clip.encodeImage.response',
+        payload: { embedding: Array.from(embedding) },
+      }
     }
 
     default:
