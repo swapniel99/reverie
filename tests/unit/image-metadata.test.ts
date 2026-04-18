@@ -14,7 +14,11 @@ vi.mock('../../src/offscreen/clip', () => ({
   encodeText: vi.fn(),
 }))
 
-import { rgbToColorBucket, extractImageVisualMetadata, CLIP_LABELS } from '../../src/offscreen/image-metadata'
+import {
+  rgbToColorBucket,
+  extractImageVisualMetadata,
+  CLIP_LABELS,
+} from '../../src/offscreen/image-metadata'
 import { RawImage } from '@huggingface/transformers'
 import { encodeText } from '../../src/offscreen/clip'
 
@@ -62,7 +66,9 @@ describe('extractImageVisualMetadata — clip_labels ordering', () => {
     }
     const fakeSmall = { rgb: () => fakeRgb }
     const fakeImage = { resize: vi.fn().mockResolvedValue(fakeSmall) }
-    vi.mocked(RawImage.read).mockResolvedValue(fakeImage as unknown as InstanceType<typeof RawImage>)
+    vi.mocked(RawImage.read).mockResolvedValue(
+      fakeImage as unknown as InstanceType<typeof RawImage>
+    )
 
     const result = await extractImageVisualMetadata('https://example.com/img.jpg', imageEmbedding)
 
@@ -87,7 +93,9 @@ describe('extractImageVisualMetadata — clip_labels ordering', () => {
     const fakeRgb = { data, width: w, height: h }
     const fakeSmall = { rgb: () => fakeRgb }
     const fakeImage = { resize: vi.fn().mockResolvedValue(fakeSmall) }
-    vi.mocked(RawImage.read).mockResolvedValue(fakeImage as unknown as InstanceType<typeof RawImage>)
+    vi.mocked(RawImage.read).mockResolvedValue(
+      fakeImage as unknown as InstanceType<typeof RawImage>
+    )
 
     const imageEmbedding = new Float32Array(CLIP_LABELS.length)
     const result = await extractImageVisualMetadata('https://example.com/img.jpg', imageEmbedding)

@@ -132,10 +132,11 @@ export async function executeJob(
   // Merge CLIP-generated visual labels into the keyword index so that images are
   // searchable by their auto-detected category (e.g. "nature", "architecture").
   // clip_labels are only present on image items that had a resolvable imageUrl.
-  const clipLabels: string[] =
-    updatedMetadataJson
-      ? ((JSON.parse(updatedMetadataJson) as Record<string, unknown>).clip_labels as string[] | undefined) ?? []
-      : []
+  const clipLabels: string[] = updatedMetadataJson
+    ? (((JSON.parse(updatedMetadataJson) as Record<string, unknown>).clip_labels as
+        | string[]
+        | undefined) ?? [])
+    : []
   const indexTags = clipLabels.length > 0 ? [...tags, ...clipLabels] : tags
 
   if (job.kind === 'reindex') {

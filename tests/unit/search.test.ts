@@ -42,9 +42,11 @@ function makeItem(overrides: Partial<GridItem> = {}): GridItem {
 
 function makeRepo(items: GridItem[]): Repository {
   return {
-    fetchItemsByIds: vi.fn().mockImplementation((ids: number[]) =>
-      Promise.resolve(ids.flatMap((id) => items.filter((i) => i.id === id)))
-    ),
+    fetchItemsByIds: vi
+      .fn()
+      .mockImplementation((ids: number[]) =>
+        Promise.resolve(ids.flatMap((id) => items.filter((i) => i.id === id)))
+      ),
   } as unknown as Repository
 }
 

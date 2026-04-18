@@ -12,6 +12,7 @@ import { encodeText } from './clip'
 // ─── Zero-shot label set ──────────────────────────────────────────────────────
 
 export const CLIP_LABELS = [
+  // ── Original labels ───────────────────────────────────────────────────────
   'nature and landscape',
   'indoor interior',
   'food and drink',
@@ -27,6 +28,16 @@ export const CLIP_LABELS = [
   'product and object',
   'text and document',
   'sky and clouds',
+  // ── Extended labels (high-impact gaps) ───────────────────────────────────
+  'religion and spirituality', // temples, deities, shrines, rituals
+  'charts and infographics', // graphs, data visualizations, diagrams
+  'space and astronomy', // planets, galaxies, stars, nebulae
+  'music and performance', // concerts, instruments, sheet music
+  // ── Extended labels (medium-impact gaps) ─────────────────────────────────
+  'comics and illustration', // comics, anime, cartoons, digital art
+  'medical and health', // anatomy diagrams, x-rays, healthcare imagery
+  'gaming', // video game screenshots, gaming setups
+  'maps and geography', // world maps, city maps, geographic charts
 ] as const
 
 export type ClipLabel = (typeof CLIP_LABELS)[number]
