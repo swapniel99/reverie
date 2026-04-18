@@ -105,7 +105,7 @@ async function extractDominantColor(imageUrl: string): Promise<string> {
   }
 }
 
-function rgbToColorBucket(r: number, g: number, b: number): string {
+export function rgbToColorBucket(r: number, g: number, b: number): string {
   const max = Math.max(r, g, b)
   const min = Math.min(r, g, b)
   const l = (max + min) / 2
