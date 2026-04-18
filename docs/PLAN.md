@@ -98,8 +98,8 @@ Goal: a minimally usable UI on top of Phase 1 data.
 
 Goal: CLIP loaded and encoding in the offscreen document, behind the right backend.
 
-- [x] Integrate Transformers.js with `jinaai/jina-clip-v1` (`CLIPTextModelWithProjection` + `CLIPVisionModelWithProjection` + `AutoTokenizer`). Note: `AutoProcessor` does not support `JinaCLIPImageProcessor`; image preprocessing is manual (resize → center-crop 224×224 → normalize → float32 Tensor). Implemented in `src/offscreen/clip.ts`.
-- [x] Backend selection at init: WebGPU (`navigator.gpu.requestAdapter()`) → WASM fallback. Q4 quantization for both backends. ([ARCHITECTURE.md §5.2](ARCHITECTURE.md#52-backend-selection))
+- [x] Integrate Transformers.js with `swapniel99/jina-clip-v1` (`CLIPTextModelWithProjection` + `CLIPVisionModelWithProjection` + `AutoTokenizer`). Note: `AutoProcessor` does not support `JinaCLIPImageProcessor`; image preprocessing is manual (resize → center-crop 224×224 → normalize → float32 Tensor). Implemented in `src/offscreen/clip.ts`.
+- [x] Backend selection at init: WebGPU (`navigator.gpu.requestAdapter()`) → WASM fallback. FP16 for WebGPU (max quality), Q4 for WASM (memory efficiency). ([ARCHITECTURE.md §5.2](ARCHITECTURE.md#52-backend-selection))
 - [x] Model download flow: `clip-download` Chrome runtime Port streams `ProgressInfo` events to caller; weights cached via Cache API; CSP-allowlisted origin only.
 - [x] Warm-start check: `loadClip()` is idempotent — returns immediately if same model version already loaded.
 - [x] `clip.encodeText` and `clip.encodeImage` exposed through the typed message bus (`clip.encodeText`, `clip.encodeImage`, `clip.load`, `clip.status` kinds). Returns `Float32Array`. `TEXT_MAX_LENGTH` read from `schema_meta` via `constants.ts`.
@@ -114,15 +114,15 @@ Goal: CLIP loaded and encoding in the offscreen document, behind the right backe
 
 Goal: pending items become searchable, and failures are survivable.
 
-- [ ] Job dispatcher in the service worker: on wake-up, scan `jobs WHERE next_run_at <= now AND attempts < 5`, dispatch in FIFO order with a 30s response timeout.
-- [ ] Offscreen job executor: load item, prepare embedding text via title + excerpt strategy ([ARCHITECTURE.md §5.4](ARCHITECTURE.md#54-text-preparation-for-embedding)), compute embedding, update `items.embedding` + `items.embedding_model_version` + `status='indexed'`, delete the `jobs` row — all in one transaction. ([ARCHITECTURE.md §4](ARCHITECTURE.md#4-indexing-pipeline))
-- [ ] HNSW via `hnswlib-wasm` with cosine distance, persisted as an OPFS blob, debounced flush (10 s idle or 50 mutations).
-- [ ] FlexSearch over `title + plain_text + tags`, persisted to OPFS on the same debounced schedule.
-- [ ] Retry with exponential backoff (`2^attempts * 1s`, cap 5 attempts), then `status='failed'` with manual retry UI.
-- [ ] Startup recovery: items stuck in `pending_embedding` with no `jobs` row get a fresh job enqueued.
-- [ ] Title edits (from M5 inline edit) must enqueue a `reindex` job so the embedding reflects the updated title. `db.items.update` handler in offscreen should detect `title` in the fields diff and enqueue if item is already `indexed`.
-- [ ] Crash test: `chrome.runtime.reload()` mid-embed; verify resumption on next wake.
-- [ ] *(Optional)* AI description summarisation: run a small quantized text model (e.g. `Qwen2.5-0.5B` or `Phi-3-mini` via Transformers.js) during Phase 2 on descriptions longer than ~500 chars. Store the summary in `metadata_json.description_summary`; display the summary in the detail card, raw description in the full detail view. Runs in the same offscreen worker as CLIP, no additional lifecycle needed.
+- [x] Job dispatcher in the service worker: on wake-up, scan `jobs WHERE next_run_at <= now AND attempts < 5`, dispatch in FIFO order with a 30s response timeout.
+- [x] Offscreen job executor: load item, prepare embedding text via title + excerpt strategy ([ARCHITECTURE.md §5.4](ARCHITECTURE.md#54-text-preparation-for-embedding)), compute embedding, update `items.embedding` + `items.embedding_model_version` + `status='indexed'`, delete the `jobs` row — all in one transaction. ([ARCHITECTURE.md §4](ARCHITECTURE.md#4-indexing-pipeline))
+- [x] Flat vector index (CPU cosine dot-product) rebuilt in-memory from SQLite on offscreen wake-up, no OPFS persistence.
+- [x] FlexSearch over `title + plain_text + tags`, persisted to OPFS on the same debounced schedule.
+- [x] Retry with exponential backoff (`2^attempts * 1s`, cap 5 attempts), then `status='failed'` with manual retry UI.
+- [x] Startup recovery: items stuck in `pending_embedding` with no `jobs` row get a fresh job enqueued.
+- [x] Title and plain_text edits must enqueue a `reindex` job so the embedding reflects the updates. `db.items.update` handler in offscreen should detect `title` or `plain_text` in the fields diff and enqueue if item is already `indexed`.
+- [ ] Crash test: `chrome.runtime.reload()` mid-embed; verify resumption on next wake. *(manual QA gate)*
+- [ ] *(Optional)* AI description summarisation: deferred to M9.
 
 **Exit criteria:** 100 mixed items save, embed, and land in both indexes; killing the offscreen document mid-embed results in an automatic retry after reload; failed-state card shows a retry button.
 
@@ -132,7 +132,7 @@ Goal: pending items become searchable, and failures are survivable.
 
 Goal: hybrid ranked search with filters, under the performance budget.
 
-- [ ] Query path in the offscreen document: CLIP text encode → HNSW k=50 + FlexSearch k=50 → pre-fusion filter by `item_type`, date range, tags → RRF (k=60) → fetch rows by id. ([ARCHITECTURE.md §6](ARCHITECTURE.md#6-search-architecture))
+- [ ] Query path in the offscreen document: CLIP text encode → Vector search k=50 + FlexSearch k=50 → pre-fusion filter by `item_type`, date range, tags → RRF (k=60) → fetch rows by id. ([ARCHITECTURE.md §6](ARCHITECTURE.md#6-search-architecture))
 - [ ] Side panel: 120 ms debounce, cancellation via request id, streaming result replacement.
 - [ ] Visual filters from `metadata_json`: dominant color HSL buckets, zero-shot scene/object labels from a fixed label set, computed at Phase 2 time.
 - [ ] Benchmark fixture: 10k synthetic items (mixture of articles, images, highlights). Vitest bench asserts p95 search < 150 ms on the reference runner.
@@ -176,10 +176,10 @@ Goal: shippable MVP.
 
 These are not milestones; they apply to every milestone and should be checked when PRs land.
 
-- **Context7 for library work.** Before writing Transformers.js, `hnswlib-wasm`, `sqlite-wasm`, `@crxjs/vite-plugin`, FlexSearch, Readability, or DOMPurify code, fetch current docs via Context7 — APIs in this stack move fast.
+- **Context7 for library work.** Before writing Transformers.js, `sqlite-wasm`, `@crxjs/vite-plugin`, FlexSearch, Readability, or DOMPurify code, fetch current docs via Context7 — APIs in this stack move fast.
 - **Model upgrade readiness.** Never hardcode embedding dim, model id, or quantization outside `schema_meta` + a single constants module. Keeps [ARCHITECTURE.md §12](ARCHITECTURE.md#12-model-upgrade-procedure) cheap later.
-- **Single compute host.** Side panel and content scripts must never import SQLite, HNSW, or Transformers.js. If a PR does, reject it — the offscreen document is the only compute host.
-- **Transactional writes.** Any write that touches more than one row or more than one store (SQLite + HNSW + FlexSearch) is wrapped so partial state is impossible on crash.
+- **Single compute host.** Side panel and content scripts must never import SQLite or Transformers.js. If a PR does, reject it — the offscreen document is the only compute host.
+- **Transactional writes.** Any write that touches more than one row or more than one store (SQLite + FlexSearch) is wrapped so partial state is impossible on crash.
 - **No network surprises.** Every new dependency is audited for runtime fetch() calls. The CSP and the audit test are the enforcement.
 
 ---
@@ -188,7 +188,7 @@ These are not milestones; they apply to every milestone and should be checked wh
 
 Tracked for visibility; answers land in ARCHITECTURE.md when made.
 
-- HNSW vs. IVF-PQ at 50k+ — revisit once M7 benchmarks exist. ([ARCHITECTURE.md §13](ARCHITECTURE.md#13-open-questions))
+- GPU acceleration for vector search at 50k+ scale — CPU dot-product (O(n·d)) approaches the 150ms p95 budget; revisit once real corpora exist. ([ARCHITECTURE.md §13](ARCHITECTURE.md#13-open-questions))
 - FlexSearch vs. SQLite FTS5 — decision gated on M7 benchmark numbers.
 - Offscreen document multiplexing strategy if concurrent compute becomes necessary.
 - Reference runner spec for CI perf gates (M1 MacBook Air target vs. what GitHub Actions actually provides).

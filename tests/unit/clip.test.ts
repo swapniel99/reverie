@@ -45,6 +45,11 @@ vi.mock('@huggingface/transformers', () => {
       data,
       dims,
     })),
+    env: {
+      backends: {
+        onnx: { wasm: { numThreads: 1, wasmPaths: '' } },
+      },
+    },
   }
 })
 
@@ -74,10 +79,56 @@ describe('loadClip', () => {
     expect(getBackend()).toBe('wasm')
   })
 
-  it('is idempotent — second call does not re-load', async () => {
+  it('selects webgpu backend when navigator.gpu available', async () => {
+    // Must reset modules after stubbing navigator to capture new navigator reference
+    vi.stubGlobal('navigator', {
+      gpu: {
+        requestAdapter: vi.fn().mockResolvedValue({}), // Non-null = WebGPU available
+      },
+    })
+    vi.resetModules()
+    const { loadClip: loadClipWebGPU, getBackend: getBackendWebGPU } =
+      await import('../../src/offscreen/clip')
+    await loadClipWebGPU()
+    expect(getBackendWebGPU()).toBe('webgpu')
+  })
+
+  it('uses Q4 dtype for WASM backend', async () => {
     const { CLIPTextModelWithProjection } = await import('@huggingface/transformers')
     await loadClip()
-    await loadClip()
+    expect(CLIPTextModelWithProjection.from_pretrained).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ dtype: 'q4' })
+    )
+  })
+
+  it('uses FP16 dtype for WebGPU backend', async () => {
+    // Must reset modules after stubbing navigator to capture new navigator reference
+    vi.stubGlobal('navigator', {
+      gpu: {
+        requestAdapter: vi.fn().mockResolvedValue({}),
+      },
+    })
+    vi.resetModules()
+    const { loadClip: loadClipWebGPU } = await import('../../src/offscreen/clip')
+    const { CLIPTextModelWithProjection } = await import('@huggingface/transformers')
+    await loadClipWebGPU()
+    expect(CLIPTextModelWithProjection.from_pretrained).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ dtype: 'fp16' })
+    )
+  })
+
+  it('is idempotent — second call does not re-load', async () => {
+    // Reset navigator and modules to get fresh spy
+    vi.stubGlobal('navigator', { gpu: undefined })
+    vi.resetModules()
+    const { loadClip: loadClipFresh } = await import('../../src/offscreen/clip')
+    const { CLIPTextModelWithProjection } = await import('@huggingface/transformers')
+    // Clear call history to test just this behavior
+    vi.mocked(CLIPTextModelWithProjection.from_pretrained).mockClear()
+    await loadClipFresh()
+    await loadClipFresh()
     // from_pretrained called once per model across both calls
     expect(CLIPTextModelWithProjection.from_pretrained).toHaveBeenCalledTimes(1)
   })

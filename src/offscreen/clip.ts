@@ -12,14 +12,19 @@ import {
   CLIPVisionModelWithProjection,
   RawImage,
   Tensor,
+  env,
   type PreTrainedTokenizer,
   type ProgressInfo,
 } from '@huggingface/transformers'
-import {
-  DEFAULT_MODEL_VERSION,
-  DEFAULT_QUANTIZATION,
-  DEFAULT_TEXT_MAX_LENGTH,
-} from '../shared/constants'
+
+// ORT falls back to jsdelivr CDN when it can't locate its WASM/MJS files, which
+// violates MV3 CSP (script-src 'self'). Point wasmPaths to the extension root so
+// ORT loads from the bundled copies in public/ instead of the CDN.
+if (env.backends.onnx.wasm) {
+  env.backends.onnx.wasm.numThreads = 1
+  env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL('/')
+}
+import { DEFAULT_MODEL_VERSION, DEFAULT_TEXT_MAX_LENGTH } from '../shared/constants'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -77,9 +82,9 @@ export async function loadClip(opts: ClipLoadOptions = {}): Promise<void> {
   const backend = await resolveBackend()
   selectedBackend = backend
 
-  // For WASM backend, Q4 is required for memory efficiency.
-  // For WebGPU, use Q4 by default (configurable to fp32 later).
-  const dtype = DEFAULT_QUANTIZATION
+  // FP16 for WebGPU (max quality), Q4 for WASM (memory efficiency).
+  const dtype: 'fp16' | 'q4' = backend === 'webgpu' ? 'fp16' : 'q4'
+  // console.log(`[CLIP] Loading ${modelVersion} — backend: ${backend}, dtype: ${dtype}`)
 
   const progressCallback = opts.onProgress ? opts.onProgress : undefined
 
@@ -135,6 +140,11 @@ export async function encodeImage(imageUrl: string): Promise<Float32Array> {
 /** Returns the backend selected at load time, or null if not yet loaded. */
 export function getBackend(): ClipBackend | null {
   return selectedBackend
+}
+
+/** Returns the model version loaded, or null if not yet loaded. */
+export function getLoadedModelVersion(): string | null {
+  return loadedModelVersion
 }
 
 /** Returns true if models are ready for inference. */

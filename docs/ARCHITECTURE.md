@@ -59,9 +59,9 @@ The offscreen document is the single compute host. It runs in a hidden HTML page
 
 - **Transformers.js CLIP pipeline** — text and image encoders, WebGPU-first with WASM/SIMD fallback.
 - **SQLite Wasm** with OPFS VFS, opened via a dedicated Web Worker using synchronous access handles.
-- **HNSW ANN index** (`hnswlib-wasm`) for vector retrieval, persisted as a serialized blob in OPFS.
-- **FlexSearch** full-text index over `title` + `plain_text` + `tags`, also persisted to OPFS.
-- **Rank fusion** via Reciprocal Rank Fusion over ANN + FlexSearch results.
+- **Vector search** (CPU flat index, O(n·d) cosine dot-product) rebuilt in-memory from SQLite on wake-up.
+- **FlexSearch** full-text index over `title` + `plain_text` + `tags`, persisted to OPFS.
+- **Rank fusion** via Reciprocal Rank Fusion over vector + text results.
 
 All inference, ranking, and index mutation happens here. The side panel never touches SQLite or the indexes directly — it communicates exclusively via `chrome.runtime.sendMessage` with typed request/response envelopes.
 
@@ -95,7 +95,8 @@ All tiers share a single per-origin quota (~60% of total disk on Chromium). Budg
 | Tier | Backing | Contents |
 | :--- | :--- | :--- |
 | **SQLite Wasm + OPFS** | OPFS VFS with sync access handles | `items`, `tags`, `item_tags`, `jobs`, `embeddings_meta` |
-| **OPFS (raw files)** | OPFS | Serialized HNSW blob, serialized FlexSearch blob, backup exports |
+| **OPFS (raw files)** | OPFS | FlexSearch blob, backup exports |
+| **Memory** | In-process | Vector index (rebuilt from SQLite on offscreen wake-up) |
 | **IndexedDB** | Browser-managed | Image/video thumbnail blobs (keyed by `thumbnail_blob_id`) |
 | **Cache API** | Browser-managed | CLIP model weights |
 
@@ -121,7 +122,7 @@ CREATE INDEX idx_items_status  ON items(status);
 CREATE INDEX idx_items_type    ON items(item_type, created_at DESC);
 ```
 
-Embeddings are stored inline in `items.embedding` as a `BLOB` (512-dim, Q4 on WASM / FP32 on WebGPU). The HNSW index stores only `(item_id, vector_ref)` so it can be rebuilt from SQLite if corrupted.
+Embeddings are stored inline in `items.embedding` as a `BLOB` (512-dim, Q4 on WASM / FP16 on WebGPU). The vector index is not persisted — it is rebuilt in-memory from the `items.embedding` column on offscreen document wake-up.
 
 ### 3.3 Tag Denormalization
 
@@ -156,8 +157,8 @@ The durable two-phase pipeline is the load-bearing correctness guarantee: **no u
 
 **Phase 2 (asynchronous, recoverable)**
 1. The offscreen document pulls the next due job, loads the CLIP model (warm cache after first run), and computes the embedding.
-2. In one SQLite transaction: `items.embedding` is updated, the HNSW and FlexSearch indexes are mutated, `items.status = 'indexed'`, and the `jobs` row is deleted.
-3. Index blobs are serialized to OPFS on a debounced schedule (10s idle or 50 mutations, whichever first).
+2. In one SQLite transaction: `items.embedding` is updated, the vector store and FlexSearch indexes are updated, `items.status = 'indexed'`, and the `jobs` row is deleted.
+3. The FlexSearch blob is serialized to OPFS on a debounced schedule (10s idle or 50 mutations, whichever first). Vector index is in-memory only — rebuild on next offscreen wake-up.
 
 **Failure handling**
 - The service worker tracks each dispatch with a 30s message-response timeout. On timeout, `jobs.attempts++` and `next_run_at = now + 2^attempts * 1s` (capped at 5 attempts).
@@ -168,9 +169,11 @@ The durable two-phase pipeline is the load-bearing correctness guarantee: **no u
 
 ### 5.1 Model Selection and Loading
 
-Reverie uses **`jinaai/jina-clip-v1`** via Transformers.js, giving a shared 512-dim text/image embedding space. The model supports up to **8192 tokens** architecturally; the active limit is controlled by `TEXT_MAX_LENGTH` in `constants.ts` (default: 512, configurable without a model change). Weights are fetched once from Hugging Face (or a pinned mirror allowlisted in the CSP) and cached via the Cache API.
+Reverie uses **`swapniel99/jina-clip-v1`** (custom version) via Transformers.js, giving a shared 512-dim text/image embedding space. The model supports up to **8192 tokens** architecturally; the active limit is controlled by `TEXT_MAX_LENGTH` in `constants.ts` (default: 512, configurable without a model change). Weights are fetched once from Hugging Face and cached via the Cache API.
 
-**Quantization:** Q4 is the default across all backends (set in `constants.ts`). FP32 is available on WebGPU for maximum accuracy at higher memory cost.
+**Quantization & Backend Strategy:** 
+- **WebGPU (primary):** FP16 for maximum accuracy with reasonable memory footprint (~30–80ms per text embed, ~80–150ms per image)
+- **WASM fallback:** Q4 (4-bit) for memory efficiency (~3–5x slower than WebGPU, legacy single-thread fallback ~1–2 embeddings/sec)
 
 **Image preprocessing:** `AutoProcessor` does not support `JinaCLIPImageProcessor`. Images must be manually preprocessed: resize (shortest side → 224px, bicubic), center-crop to 224×224, normalize with Jina CLIP constants (mean `[0.48145466, 0.4578275, 0.40821073]`, std `[0.26862954, 0.26130258, 0.27577711]`), and passed as a `[1, 3, 224, 224]` float32 `Tensor` to `CLIPVisionModelWithProjection`.
 
@@ -178,25 +181,19 @@ First-run download is ~40–60 MB (Q4) to ~150 MB (FP32) and gated behind an onb
 
 ### 5.2 Backend Selection
 
-At offscreen-document initialization:
+At offscreen-document initialization (in `clip.ts`):
 
 ```ts
-if (navigator.gpu && await gpu.requestAdapter()) {
-  // WebGPU — fastest backend
-  backend = 'webgpu';
-  dtype = 'q4'; // default; use 'fp32' for maximum accuracy at the cost of higher memory
-} else if (crossOriginIsolated && SharedArrayBuffer) {
-  // WASM + SIMD + threads — ~3–5x slower than WebGPU
-  backend = 'wasm';
-  dtype = 'q4'; // required for memory efficiency
-} else {
-  // WASM single-thread — legacy fallback, ~1–2 embeddings/sec
-  backend = 'wasm';
-  dtype = 'q4'; // required for memory efficiency
-}
+const backend = await resolveBackend(); // WebGPU if available, else WASM
+const dtype = backend === 'webgpu' ? 'fp16' : 'q4'; // FP16 for max quality, Q4 for memory
 ```
 
-The selected backend and dtype are logged to telemetry (local only) and surfaced in the settings page so users understand their performance tier. Model and quantization are selected at download time based on the detected backend and available memory.
+Backend detection priority:
+1. **WebGPU** — if `navigator.gpu` and `gpu.requestAdapter()` succeeds → FP16
+2. **WASM+SIMD+threads** — if `crossOriginIsolated` and `SharedArrayBuffer` → Q4
+3. **WASM single-thread** — legacy fallback → Q4
+
+Selected backend is logged to console on load: `[CLIP] Loading swapniel99/jina-clip-v1 — backend: webgpu, dtype: fp16`
 
 ### 5.3 Type Detection
 
@@ -210,7 +207,7 @@ CLIP is explicitly *not* used for structured field extraction — it produces se
 
 ### 5.4 Text Preparation for Embedding
 
-`jinaai/jina-clip-v1` supports up to **8192 tokens** architecturally. The active limit is `TEXT_MAX_LENGTH` in `constants.ts` (default: 512), which controls the `max_length` passed to the tokenizer. This is intentionally configurable — raising it requires no model change, only tuning the constant against the embedding latency budget. Text items use a **title + full excerpt** strategy during Phase 2 embedding:
+`swapniel99/jina-clip-v1` supports up to **8192 tokens** architecturally. The active limit is `TEXT_MAX_LENGTH` in `constants.ts` (default: 512), which controls the `max_length` passed to the tokenizer. This is intentionally configurable — raising it requires no model change, only tuning the constant against the embedding latency budget (80ms warm). Text items use a **title + full excerpt** strategy during Phase 2 embedding:
 
 **By item type:**
 
@@ -238,7 +235,7 @@ Side Panel          Offscreen Document                    Storage
     │                       │                                │
     │  query text ─────────▶│                                │
     │                       │ CLIP.encodeText(query)         │
-    │                       │ HNSW.knn(vec, k=50) ──────────▶│
+    │                       │ Vector search (CPU) ───────────▶│ (in-memory from SQLite)
     │                       │ FlexSearch.search(q, k=50) ───▶│
     │                       │ RRF fusion + filters           │
     │                       │ SQLite.fetch(ids) ────────────▶│
@@ -344,17 +341,16 @@ idle → downloading → reembedding → cutover → done
 1. **downloading** — New model weights are fetched into the Cache API alongside the old ones. Old weights are retained. Progress is surfaced in the side panel as a non-blocking banner.
 2. **reembedding** — A bulk `jobs` sweep inserts `kind = 'reembed'` rows for every item. The existing durable queue handles dispatch, retry, and resumption across service worker recycles. New vectors are written to a side column `items.embedding_next BLOB`, leaving `items.embedding` intact. Batch size: 32 items per WebGPU dispatch.
 3. **cutover** — Once every row has a non-null `embedding_next`, a single SQLite transaction:
-   - Rebuilds the HNSW index from `embedding_next`.
-   - Atomically swaps the HNSW blob in OPFS (write-new-then-rename).
    - Copies `embedding_next` → `embedding`, nulls `embedding_next`.
    - Updates `schema_meta.current_model_version`.
+   - Vector index is rebuilt from the updated `embedding` column on next search or offscreen wake-up.
 4. **done** — Old model weights remain in the Cache API for 7 days, then evicted. This window allows a hotfix release to roll back without re-embedding.
 
 ### 12.3 Availability During Migration
 
 Search remains fully usable throughout:
 
-- **Already-migrated items** (new vectors present) are served from the old HNSW index until cutover, then the new one. The old index is read-only during `reembedding`.
+- **Already-migrated items** (new vectors present) search via the old `embedding` vectors until cutover, then the new ones after next offscreen wake-up.
 - **Not-yet-migrated items** fall back to FlexSearch-only ranking. Lexical search is untouched by the migration.
 - The side panel shows a small progress indicator ("Upgrading search index — 4,231 / 12,805") but does not block saves or queries.
 
@@ -369,10 +365,10 @@ New saves during migration are embedded with the **new** model and written direc
 
 ### 12.5 Dimensionality Changes
 
-A new model with a different embedding dimension (e.g. 512 → 768) requires no special handling beyond the above, because `embedding` is an untyped `BLOB`. The HNSW index is rebuilt from scratch during cutover, so dimension changes are transparent. Application code reads the dimension from `schema_meta` rather than hardcoding 512.
+A new model with a different embedding dimension (e.g. 512 → 768) requires no special handling beyond the above, because `embedding` is an untyped `BLOB`. The vector index is rebuilt on next offscreen wake-up after cutover, so dimension changes are transparent. Application code reads the dimension from `schema_meta` rather than hardcoding 512.
 
 ## 13. Open Questions
 
-- **HNSW vs. IVF-PQ** at the 50k+ scale — HNSW blob size may exceed practical OPFS write costs; revisit once real corpora exist.
+- **GPU acceleration for vector search** at the 50k+ scale — CPU dot-product (O(n·d) ≈ 5–15ms @ 10k items) approaches the 150ms p95 budget beyond ~50k items. Revisit once real corpora exist. Planned GPU path: compute shader + lazy re-upload; API unchanged.
 - **FlexSearch vs. SQLite FTS5** — FTS5 compiled into the SQLite Wasm build would collapse two indexes into one, at the cost of tokenizer flexibility. Decision deferred until after MVP benchmarks.
 - **Offscreen document count** — MV3 currently allows one offscreen document per extension. If future features need concurrent compute (e.g., background re-embedding during active search), we must multiplex within the single document rather than spawning more.

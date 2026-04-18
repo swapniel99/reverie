@@ -80,6 +80,7 @@ type Props = {
   onFiltersChange: (f: Filters) => void
   onOpenDetail: (id: number) => void
   onPin: (id: number, currentlyPinned: boolean) => void
+  onRetry: (id: number) => void
 }
 
 export function GridView({
@@ -90,6 +91,7 @@ export function GridView({
   onFiltersChange,
   onOpenDetail,
   onPin,
+  onRetry,
 }: Props) {
   const filtered = applyFilters(items, filters)
 
@@ -178,6 +180,7 @@ export function GridView({
                 item={item}
                 onOpen={() => onOpenDetail(item.id)}
                 onPin={() => onPin(item.id, item.pinned === 1)}
+                onRetry={() => onRetry(item.id)}
               />
             ))}
           </ul>

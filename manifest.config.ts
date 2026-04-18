@@ -59,12 +59,13 @@ export default defineManifest({
     'unlimitedStorage',
     'scripting',
     'activeTab',
+    'alarms',
   ],
 
   host_permissions: ['<all_urls>'],
 
   content_security_policy: {
-    // wasm-unsafe-eval is required for SQLite Wasm and Transformers.js (WASM backend).
+    // wasm-unsafe-eval: required for SQLite Wasm and Transformers.js (WASM backend).
     extension_pages: [
       "script-src 'self' 'wasm-unsafe-eval'",
       `connect-src 'self' ${HF_ORIGINS} https:`,

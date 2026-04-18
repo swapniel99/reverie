@@ -2,11 +2,11 @@
 // All runtime code must read these values from schema_meta (populated from here on first init).
 // Never hardcode these values outside this file — see CLAUDE.md Architecture Constraint #4.
 
-export const DEFAULT_MODEL_VERSION = 'jinaai/jina-clip-v1'
+export const DEFAULT_MODEL_VERSION = 'swapniel99/jina-clip-v1'
 export const DEFAULT_EMBEDDING_DIM = 512
 export const DEFAULT_QUANTIZATION = 'q4' as const
-// NOTE: 'fp32' and 'q4' are supported. Backend selection (WebGPU vs WASM) may override to 'q4'
-// for memory efficiency.
+// Backend selection (clip.ts:resolveBackend) determines dtype: FP16 for WebGPU, Q4 for WASM.
+// This constant is the WASM fallback; WebGPU overrides to fp16 at load time.
 
 // Maximum token length passed to the tokenizer (max_length parameter).
 // jina-clip-v1 supports up to 8192 tokens architecturally; this is a conservative default
