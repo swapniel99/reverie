@@ -21,6 +21,8 @@ type MetadataCommon = {
   og_site_name?: string
   /** schema.org @type value, e.g. "Article", "Product", "Recipe", "VideoObject" */
   schema_type?: string
+  /** Zero-shot CLIP scene/object labels, e.g. ["outdoor", "mountain"] */
+  clip_labels?: string[]
 }
 
 // ─── Per-type metadata ────────────────────────────────────────────────────────
@@ -108,8 +110,6 @@ export type ImageMetadata = MetadataCommon & {
   // ── Phase 2 fields (written by embedder in M5/M6, absent until then) ────────
   /** Top 3 dominant colors as HSL bucket strings, e.g. ["hsl(210,60%,40%)"] */
   dominant_colors?: string[]
-  /** Zero-shot CLIP scene/object labels, e.g. ["outdoor", "mountain"] */
-  clip_labels?: string[]
 }
 
 export type HighlightMetadata = MetadataCommon & {

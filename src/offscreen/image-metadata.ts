@@ -7,51 +7,7 @@
 // Results are merged into items.metadata_json before the SQLite commit.
 
 import { RawImage } from '@huggingface/transformers'
-import { encodeText } from './clip'
-
-// ─── Zero-shot label set ──────────────────────────────────────────────────────
-
-export const CLIP_LABELS = [
-  // ── Original labels ───────────────────────────────────────────────────────
-  'nature and landscape',
-  'indoor interior',
-  'food and drink',
-  'fashion and clothing',
-  'architecture and buildings',
-  'technology and devices',
-  'art and design',
-  'sports and fitness',
-  'people and portraits',
-  'animals and wildlife',
-  'transportation and vehicles',
-  'abstract and pattern',
-  'product and object',
-  'text and document',
-  'sky and clouds',
-  // ── Extended labels (high-impact gaps) ───────────────────────────────────
-  'religion and spirituality', // temples, deities, shrines, rituals
-  'charts and infographics', // graphs, data visualizations, diagrams
-  'space and astronomy', // planets, galaxies, stars, nebulae
-  'music and performance', // concerts, instruments, sheet music
-  // ── Extended labels (medium-impact gaps) ─────────────────────────────────
-  'comics and illustration', // comics, anime, cartoons, digital art
-  'medical and health', // anatomy diagrams, x-rays, healthcare imagery
-  'gaming', // video game screenshots, gaming setups
-  'maps and geography', // world maps, city maps, geographic charts
-] as const
-
-export type ClipLabel = (typeof CLIP_LABELS)[number]
-
-// Cache label embeddings across jobs (computed once per offscreen wake-up).
-const labelEmbeddings = new Map<string, Float32Array>()
-
-async function ensureLabelEmbeddings(): Promise<void> {
-  for (const label of CLIP_LABELS) {
-    if (!labelEmbeddings.has(label)) {
-      labelEmbeddings.set(label, await encodeText(label))
-    }
-  }
-}
+import { computeClipLabels } from './clip-labels'
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
@@ -145,20 +101,4 @@ export function rgbToColorBucket(r: number, g: number, b: number): string {
   if (hDeg < 285) return 'indigo'
   if (hDeg < 345) return 'purple'
   return 'red'
-}
-
-// ─── Zero-shot CLIP labels ────────────────────────────────────────────────────
-
-async function computeClipLabels(imageEmbedding: Float32Array, topK = 3): Promise<string[]> {
-  await ensureLabelEmbeddings()
-
-  const scores: Array<[string, number]> = []
-  for (const [label, vec] of labelEmbeddings) {
-    let dot = 0
-    for (let i = 0; i < imageEmbedding.length; i++) dot += imageEmbedding[i] * vec[i]
-    scores.push([label, dot])
-  }
-
-  scores.sort((a, b) => b[1] - a[1])
-  return scores.slice(0, topK).map(([label]) => label)
 }

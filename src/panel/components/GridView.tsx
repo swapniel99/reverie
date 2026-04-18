@@ -1,6 +1,7 @@
 import type { GridItem, ItemType } from '../../offscreen/db'
 import type { SearchResultItem } from '../../offscreen/search'
 import { ItemCard } from './ItemCard'
+import { UI_CLIP_LABELS_DISPLAY_LIMIT } from '../../shared/constants'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -105,7 +106,7 @@ function extractLabels(items: GridItem[]): string[] {
   }
   return Array.from(counts.entries())
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 6)
+    .slice(0, UI_CLIP_LABELS_DISPLAY_LIMIT)
     .map(([label]) => label)
 }
 

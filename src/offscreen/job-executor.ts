@@ -8,6 +8,7 @@ import { encodeText, encodeImage, loadClip, getLoadedModelVersion } from './clip
 import { addVector, updateVector, initVectorIndex } from './vector-index'
 import { addDocument, updateDocument, loadTextIndex } from './text-index'
 import { extractImageVisualMetadata } from './image-metadata'
+import { computeClipLabels } from './clip-labels'
 import { DEFAULT_MODEL_VERSION } from '../shared/constants'
 
 export type JobRow = { id: number; item_id: number; kind: JobKind; attempts: number }
@@ -109,6 +110,22 @@ export async function executeJob(
     }
   } else {
     embedding = await encodeText(prepareEmbeddingText(item))
+  }
+
+  // Ensure all item types have clip_labels.
+  // Images with a resolvable URL already have them (set by extractImageVisualMetadata above).
+  // Text items (articles, videos, highlights, etc.) and image fallbacks get them here
+  // via text-to-text semantic matching in CLIP's shared embedding space.
+  const metaForLabelCheck: Record<string, unknown> = updatedMetadataJson
+    ? (JSON.parse(updatedMetadataJson) as Record<string, unknown>)
+    : {}
+  if (!metaForLabelCheck.clip_labels) {
+    try {
+      const clipLabels = await computeClipLabels(embedding)
+      updatedMetadataJson = JSON.stringify({ ...metaForLabelCheck, clip_labels: clipLabels })
+    } catch {
+      // Best-effort — don't fail the job.
+    }
   }
 
   const embeddingBlob = new Uint8Array(embedding.buffer)

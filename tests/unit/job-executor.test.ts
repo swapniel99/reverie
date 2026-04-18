@@ -23,6 +23,10 @@ vi.mock('../../src/offscreen/text-index', () => ({
   updateDocument: vi.fn(),
 }))
 
+vi.mock('../../src/offscreen/clip-labels', () => ({
+  computeClipLabels: vi.fn().mockResolvedValue(['dummy-label']),
+}))
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function makeItem(overrides: Partial<Item> = {}): Item {
