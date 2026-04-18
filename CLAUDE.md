@@ -45,7 +45,7 @@ pnpm test:e2e --grep "test name"
 | UI | Preact + TailwindCSS (side panel + options page) |
 | Storage | SQLite Wasm (`@sqlite.org/sqlite-wasm`) over OPFS, IndexedDB for thumbnails, Cache API for model weights |
 | ML | Transformers.js — Jina CLIP v1 (`swapniel99/jina-clip-v1`), FP16 (WebGPU) or Q4 (WASM) |
-| Vector index | `hnswlib-wasm` (HNSW, cosine distance), persisted to OPFS |
+| Vector index | Flat in-memory CPU (cosine dot-product), rebuilt from SQLite on wake-up |
 | Full-text search | FlexSearch, persisted to OPFS |
 | Tests | Vitest (unit), Playwright (e2e with real Chrome profile) |
 
@@ -98,7 +98,7 @@ M0 stubs exist for all directories; implementation fills in per milestone.
 src/
   background/        # Service worker — event routing, job queue orchestration, MV3 wake-up recovery,
                      #   fetch proxy (COOP/COEP headers for offscreen doc; CORP headers for cross-origin images/videos)
-  offscreen/         # Offscreen document — SQLite Wasm, HNSW, FlexSearch, Transformers.js (CLIP)
+  offscreen/         # Offscreen document — SQLite Wasm, vector search, FlexSearch, Transformers.js (CLIP)
     index.ts         # Message router; handles all db.* and backend.detect kinds
     db.ts            # DatabaseClient (Worker bridge) + Repository (typed data access)
     sqlite-worker.ts # Dedicated Web Worker — runs SQLite Wasm via OPFS sync access handles
@@ -136,9 +136,9 @@ vite.config.ts       # offscreen/index.html added as explicit Rollup input (crxj
 
 These rules apply to every PR. Violating them breaks the architecture.
 
-1. **Single compute host.** The offscreen document is the only component that may import SQLite Wasm, HNSW, FlexSearch, or Transformers.js. The side panel and content scripts must never touch these directly.
+1. **Single compute host.** The offscreen document is the only component that may import SQLite Wasm, FlexSearch, or Transformers.js. The side panel and content scripts must never touch these directly.
 
-2. **Transactional writes.** Any write that spans more than one row or store (SQLite + HNSW + FlexSearch) must be wrapped so partial state is impossible on crash.
+2. **Transactional writes.** Any write that spans more than one row or store (SQLite + FlexSearch) must be wrapped so partial state is impossible on crash.
 
 3. **No network surprises.** The CSP allows only the pinned Hugging Face mirror for `connect-src`. Image/video display fetches are handled by the service worker fetch proxy (which injects `CORP: cross-origin`), not by outbound XHR/fetch from extension pages. Every new dependency must be audited for runtime `fetch()` calls. The Playwright network audit test is the enforcement gate — it fails the build on unexpected outbound requests.
 
@@ -175,7 +175,8 @@ Use `sendMessage<TResponse, TPayload>(kind, payload, options?)` from `shared/mes
 | Tier | Backing | Contents |
 | :--- | :--- | :--- |
 | SQLite Wasm + OPFS | OPFS sync access handles | `items`, `tags`, `item_tags`, `jobs`, `schema_meta` |
-| OPFS (raw files) | OPFS | Serialized HNSW blob, FlexSearch blob, backup exports |
+| OPFS (raw files) | OPFS | FlexSearch blob, backup exports |
+| Memory | In-process | Vector index (rebuilt on offscreen wake-up from SQLite) |
 | IndexedDB | Browser-managed | Image/video thumbnail blobs |
 | Cache API | Browser-managed | CLIP model weights |
 
@@ -226,18 +227,20 @@ Never bypass this stack. The worker must be the only opener of the OPFS database
 
 **Phase 1** (sync, durable): content script → service worker → offscreen → single SQLite transaction (`status=pending_embedding` + jobs row) → ACK
 
-**Phase 2** (async, recoverable): job dispatcher polls `jobs WHERE next_run_at <= now` → CLIP embed → single transaction (update `items.embedding`, HNSW insert, FlexSearch insert, `status='indexed'`, delete jobs row) → serialize index blobs to OPFS on debounced 10s idle or 50 mutations
+**Phase 2** (async, recoverable): job dispatcher polls `jobs WHERE next_run_at <= now` → CLIP embed → single transaction (update `items.embedding`, vector store add, FlexSearch insert, `status='indexed'`, delete jobs row) → serialize FlexSearch blob to OPFS on debounced 10s idle or 50 mutations
 
 **Retry:** exponential backoff `2^attempts × 1s`, max 5 attempts → `status='failed'`; startup scans for stale pending jobs
 
 ## Search Pipeline
 
 All in offscreen document:
-1. `CLIP.encodeText(query)` → d-dim vector
-2. `HNSW.knn(vec, k=50)` + `FlexSearch.search(q, k=50)` (parallel)
-3. RRF fusion: `score = Σ 1 / (60 + rank)` across both result sets
-4. Apply filters (item_type, date range, tags)
-5. `SQLite.fetch(ids)` → return ranked items
+1. `CLIP.encodeText(query)` → 512-dim vector
+2. **Vector search** (CPU): `dotProduct` all embeddings (O(n·d) ≈ 5–15ms @ 10k items), partial-sort top-50
+   - At ~50k items, CPU dot-product approaches the 150ms p95 budget. Future: GPU compute shader + lazy re-upload (API stays identical).
+3. `FlexSearch.search(query, k=50)` (parallel text index)
+4. **RRF fusion:** `score = Σ 1 / (60 + rank)` across both result sets
+5. Apply filters (item_type, date range, tags)
+6. `SQLite.fetch(ids)` → return ranked items with metadata
 
 Side panel debounces at 120ms, cancels prior in-flight request by ID.
 
@@ -245,10 +248,11 @@ Side panel debounces at 120ms, cancels prior in-flight request by ID.
 
 The offscreen document is task-based, not persistent:
 - Created (reason: `WORKERS` + `DOM_PARSER`) by the service worker on first job or query.
+- On wake-up: Open SQLite, load CLIP model from Cache API, bootstrap vector index from `items.embedding` column (materialized as Map in-memory), initialize FlexSearch from OPFS blob.
 - Kept alive while jobs are in flight or search is active.
 - **Torn down after 5 minutes of idle** (no jobs, no queries). CLIP weights stay in Cache API; warm re-init is < 1s.
 
-This means any startup code in the offscreen document must be idempotent — it runs on every wake-up.
+This means any startup code in the offscreen document must be idempotent — it runs on every wake-up. Vector index is rebuilt, never persisted.
 
 ## Model Upgrade Procedure
 
@@ -256,7 +260,7 @@ When the extension ships a new CLIP model version, the entire corpus must be re-
 
 - A temporary `items.embedding_next BLOB` column holds new vectors until cutover; `items.embedding` serves search throughout.
 - Reembedding uses batch size 32 per WebGPU dispatch and goes through the existing `jobs` queue with `kind = 'reindex'`.
-- Cutover is a single SQLite transaction: rebuild HNSW from `embedding_next`, atomic OPFS blob swap, copy `embedding_next → embedding`, update `schema_meta`.
+- Cutover is a single SQLite transaction: copy `embedding_next → embedding`, update `schema_meta`. Vector index is rebuilt from SQLite on next search/wake-up.
 - Old weights are retained in Cache API for 7 days to allow hotfix rollback.
 - Items not yet re-embedded fall back to FlexSearch-only ranking during migration.
 
@@ -278,7 +282,7 @@ Dtype selection in `clip.ts` (line 91): hardcoded via `DEFAULT_QUANTIZATION` per
 
 ## Library Docs
 
-**Always use Context7 before writing code that touches:** Transformers.js, `hnswlib-wasm`, `@sqlite.org/sqlite-wasm`, `@crxjs/vite-plugin`, FlexSearch, `@mozilla/readability`, or DOMPurify. APIs in this stack move fast and training data may be stale.
+**Always use Context7 before writing code that touches:** Transformers.js, `@sqlite.org/sqlite-wasm`, `@crxjs/vite-plugin`, FlexSearch, `@mozilla/readability`, or DOMPurify. APIs in this stack move fast and training data may be stale.
 
 ## Testing Strategy
 
