@@ -176,9 +176,9 @@ The search experience is designed to replicate the associative nature of human m
 All saved items are transformed into high-dimensional vector embeddings using a CLIP model with `Transformers.js`.[[4]](#ref4), [[26]](#ref26) These vectors capture the "meaning" of the content by mapping text and images into a shared embedding space.
 *   **Retrieval Mechanism:** Queries are embedded into the same space and ranked by cosine similarity:
     $$similarity = cos(\theta) = \frac{A \cdot B}{\|A\| \|B\|}$$
-*   **ANN Index:** Brute-force cosine over a growing corpus does not meet the <100ms target beyond a few thousand items. Reverie uses an approximate nearest neighbor index (HNSW via `hnswlib-wasm` or equivalent) with cosine similarity as the distance metric, persisted as a serialized blob in OPFS and rebuilt incrementally as items are added.
-*   **Rank Fusion:** A hybrid search engine in the **Offscreen Document** merges ANN vector results with lexical results from **FlexSearch** using Reciprocal Rank Fusion.
-    *   **Persistence:** Both the HNSW and FlexSearch indexes are serialized to OPFS on a debounced schedule to avoid expensive cold-start rebuilds.
+*   **Vector Search:** Vectors are stored in SQLite; a flat CPU index (cosine dot-product, O(n·d)) is materialized in-memory on offscreen wake-up for fast retrieval. At ~50k items, a GPU-accelerated compute shader may be implemented, but the API remains unchanged.
+*   **Rank Fusion:** A hybrid search engine in the **Offscreen Document** merges vector search results with lexical results from **FlexSearch** using Reciprocal Rank Fusion.
+    *   **Persistence:** The FlexSearch index is serialized to OPFS on a debounced schedule to avoid cold-start rebuilds. Vector index is rebuilt from SQLite, never persisted.
     *   **Responsiveness:** The Side Panel performs no ranking work itself; it posts queries to the offscreen document and receives ranked IDs via `chrome.runtime` messaging. This keeps the UI thread free for 60 FPS rendering.[[27]](#ref27), [[28]](#ref28)
 
 #### Visual and Contextual Filters
@@ -222,7 +222,7 @@ A frictionless experience requires that AI processing does not interfere with th
 
 | Performance Metric | Target Threshold | Implementation Detail |
 | :--- | :--- | :--- |
-| **Search Retrieval (p95)** | < 150ms for corpora up to 50k items | HNSW ANN index + RRF fusion in offscreen document [[5]](#ref5), [[26]](#ref26) |
+| **Search Retrieval (p95)** | < 150ms for corpora up to 50k items | Flat vector index (CPU dot-product) + RRF fusion in offscreen document [[5]](#ref5), [[26]](#ref26) |
 | **Embedding Generation (warm, p50)** | < 80ms per text snippet; < 150ms per image | CLIP inference (`swapniel99/jina-clip-v1`); FP16 on WebGPU (primary), Q4 on WASM (fallback) [[4]](#ref4), [[26]](#ref26) |
 | **Model Warm Start** | < 1s | Model weights cached in Cache API; shaders cached by browser [[5]](#ref5) |
 | **Model Cold Start (first run)** | < 30s on broadband | One-time ~150MB CLIP download; progress shown in onboarding |

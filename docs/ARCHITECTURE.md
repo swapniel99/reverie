@@ -59,9 +59,9 @@ The offscreen document is the single compute host. It runs in a hidden HTML page
 
 - **Transformers.js CLIP pipeline** — text and image encoders, WebGPU-first with WASM/SIMD fallback.
 - **SQLite Wasm** with OPFS VFS, opened via a dedicated Web Worker using synchronous access handles.
-- **HNSW ANN index** (`hnswlib-wasm`) for vector retrieval, persisted as a serialized blob in OPFS.
-- **FlexSearch** full-text index over `title` + `plain_text` + `tags`, also persisted to OPFS.
-- **Rank fusion** via Reciprocal Rank Fusion over ANN + FlexSearch results.
+- **Vector search** (CPU flat index, O(n·d) cosine dot-product) rebuilt in-memory from SQLite on wake-up.
+- **FlexSearch** full-text index over `title` + `plain_text` + `tags`, persisted to OPFS.
+- **Rank fusion** via Reciprocal Rank Fusion over vector + text results.
 
 All inference, ranking, and index mutation happens here. The side panel never touches SQLite or the indexes directly — it communicates exclusively via `chrome.runtime.sendMessage` with typed request/response envelopes.
 
@@ -95,7 +95,8 @@ All tiers share a single per-origin quota (~60% of total disk on Chromium). Budg
 | Tier | Backing | Contents |
 | :--- | :--- | :--- |
 | **SQLite Wasm + OPFS** | OPFS VFS with sync access handles | `items`, `tags`, `item_tags`, `jobs`, `embeddings_meta` |
-| **OPFS (raw files)** | OPFS | Serialized HNSW blob, serialized FlexSearch blob, backup exports |
+| **OPFS (raw files)** | OPFS | FlexSearch blob, backup exports |
+| **Memory** | In-process | Vector index (rebuilt from SQLite on offscreen wake-up) |
 | **IndexedDB** | Browser-managed | Image/video thumbnail blobs (keyed by `thumbnail_blob_id`) |
 | **Cache API** | Browser-managed | CLIP model weights |
 
@@ -121,7 +122,7 @@ CREATE INDEX idx_items_status  ON items(status);
 CREATE INDEX idx_items_type    ON items(item_type, created_at DESC);
 ```
 
-Embeddings are stored inline in `items.embedding` as a `BLOB` (512-dim, Q4 on WASM / FP32 on WebGPU). The HNSW index stores only `(item_id, vector_ref)` so it can be rebuilt from SQLite if corrupted.
+Embeddings are stored inline in `items.embedding` as a `BLOB` (512-dim, Q4 on WASM / FP16 on WebGPU). The vector index is not persisted — it is rebuilt in-memory from the `items.embedding` column on offscreen document wake-up.
 
 ### 3.3 Tag Denormalization
 
@@ -156,8 +157,8 @@ The durable two-phase pipeline is the load-bearing correctness guarantee: **no u
 
 **Phase 2 (asynchronous, recoverable)**
 1. The offscreen document pulls the next due job, loads the CLIP model (warm cache after first run), and computes the embedding.
-2. In one SQLite transaction: `items.embedding` is updated, the HNSW and FlexSearch indexes are mutated, `items.status = 'indexed'`, and the `jobs` row is deleted.
-3. Index blobs are serialized to OPFS on a debounced schedule (10s idle or 50 mutations, whichever first).
+2. In one SQLite transaction: `items.embedding` is updated, the vector store and FlexSearch indexes are updated, `items.status = 'indexed'`, and the `jobs` row is deleted.
+3. The FlexSearch blob is serialized to OPFS on a debounced schedule (10s idle or 50 mutations, whichever first). Vector index is in-memory only — rebuild on next offscreen wake-up.
 
 **Failure handling**
 - The service worker tracks each dispatch with a 30s message-response timeout. On timeout, `jobs.attempts++` and `next_run_at = now + 2^attempts * 1s` (capped at 5 attempts).
@@ -234,7 +235,7 @@ Side Panel          Offscreen Document                    Storage
     │                       │                                │
     │  query text ─────────▶│                                │
     │                       │ CLIP.encodeText(query)         │
-    │                       │ HNSW.knn(vec, k=50) ──────────▶│
+    │                       │ Vector search (CPU) ───────────▶│ (in-memory from SQLite)
     │                       │ FlexSearch.search(q, k=50) ───▶│
     │                       │ RRF fusion + filters           │
     │                       │ SQLite.fetch(ids) ────────────▶│
@@ -340,17 +341,16 @@ idle → downloading → reembedding → cutover → done
 1. **downloading** — New model weights are fetched into the Cache API alongside the old ones. Old weights are retained. Progress is surfaced in the side panel as a non-blocking banner.
 2. **reembedding** — A bulk `jobs` sweep inserts `kind = 'reembed'` rows for every item. The existing durable queue handles dispatch, retry, and resumption across service worker recycles. New vectors are written to a side column `items.embedding_next BLOB`, leaving `items.embedding` intact. Batch size: 32 items per WebGPU dispatch.
 3. **cutover** — Once every row has a non-null `embedding_next`, a single SQLite transaction:
-   - Rebuilds the HNSW index from `embedding_next`.
-   - Atomically swaps the HNSW blob in OPFS (write-new-then-rename).
    - Copies `embedding_next` → `embedding`, nulls `embedding_next`.
    - Updates `schema_meta.current_model_version`.
+   - Vector index is rebuilt from the updated `embedding` column on next search or offscreen wake-up.
 4. **done** — Old model weights remain in the Cache API for 7 days, then evicted. This window allows a hotfix release to roll back without re-embedding.
 
 ### 12.3 Availability During Migration
 
 Search remains fully usable throughout:
 
-- **Already-migrated items** (new vectors present) are served from the old HNSW index until cutover, then the new one. The old index is read-only during `reembedding`.
+- **Already-migrated items** (new vectors present) search via the old `embedding` vectors until cutover, then the new ones after next offscreen wake-up.
 - **Not-yet-migrated items** fall back to FlexSearch-only ranking. Lexical search is untouched by the migration.
 - The side panel shows a small progress indicator ("Upgrading search index — 4,231 / 12,805") but does not block saves or queries.
 
@@ -365,10 +365,10 @@ New saves during migration are embedded with the **new** model and written direc
 
 ### 12.5 Dimensionality Changes
 
-A new model with a different embedding dimension (e.g. 512 → 768) requires no special handling beyond the above, because `embedding` is an untyped `BLOB`. The HNSW index is rebuilt from scratch during cutover, so dimension changes are transparent. Application code reads the dimension from `schema_meta` rather than hardcoding 512.
+A new model with a different embedding dimension (e.g. 512 → 768) requires no special handling beyond the above, because `embedding` is an untyped `BLOB`. The vector index is rebuilt on next offscreen wake-up after cutover, so dimension changes are transparent. Application code reads the dimension from `schema_meta` rather than hardcoding 512.
 
 ## 13. Open Questions
 
-- **HNSW vs. IVF-PQ** at the 50k+ scale — HNSW blob size may exceed practical OPFS write costs; revisit once real corpora exist.
+- **GPU acceleration for vector search** at the 50k+ scale — CPU dot-product (O(n·d) ≈ 5–15ms @ 10k items) approaches the 150ms p95 budget beyond ~50k items. Revisit once real corpora exist. Planned GPU path: compute shader + lazy re-upload; API unchanged.
 - **FlexSearch vs. SQLite FTS5** — FTS5 compiled into the SQLite Wasm build would collapse two indexes into one, at the cost of tokenizer flexibility. Decision deferred until after MVP benchmarks.
 - **Offscreen document count** — MV3 currently allows one offscreen document per extension. If future features need concurrent compute (e.g., background re-embedding during active search), we must multiplex within the single document rather than spawning more.
