@@ -168,9 +168,11 @@ The durable two-phase pipeline is the load-bearing correctness guarantee: **no u
 
 ### 5.1 Model Selection and Loading
 
-Reverie uses **`jinaai/jina-clip-v1`** via Transformers.js, giving a shared 512-dim text/image embedding space. The model supports up to **8192 tokens** architecturally; the active limit is controlled by `TEXT_MAX_LENGTH` in `constants.ts` (default: 512, configurable without a model change). Weights are fetched once from Hugging Face (or a pinned mirror allowlisted in the CSP) and cached via the Cache API.
+Reverie uses **`swapniel99/jina-clip-v1`** (custom version) via Transformers.js, giving a shared 512-dim text/image embedding space. The model supports up to **8192 tokens** architecturally; the active limit is controlled by `TEXT_MAX_LENGTH` in `constants.ts` (default: 512, configurable without a model change). Weights are fetched once from Hugging Face and cached via the Cache API.
 
-**Quantization:** Q4 is the default across all backends (set in `constants.ts`). FP32 is available on WebGPU for maximum accuracy at higher memory cost.
+**Quantization & Backend Strategy:** 
+- **WebGPU (primary):** FP16 for maximum accuracy with reasonable memory footprint (~30–80ms per text embed, ~80–150ms per image)
+- **WASM fallback:** Q4 (4-bit) for memory efficiency (~3–5x slower than WebGPU, legacy single-thread fallback ~1–2 embeddings/sec)
 
 **Image preprocessing:** `AutoProcessor` does not support `JinaCLIPImageProcessor`. Images must be manually preprocessed: resize (shortest side → 224px, bicubic), center-crop to 224×224, normalize with Jina CLIP constants (mean `[0.48145466, 0.4578275, 0.40821073]`, std `[0.26862954, 0.26130258, 0.27577711]`), and passed as a `[1, 3, 224, 224]` float32 `Tensor` to `CLIPVisionModelWithProjection`.
 
@@ -178,25 +180,19 @@ First-run download is ~40–60 MB (Q4) to ~150 MB (FP32) and gated behind an onb
 
 ### 5.2 Backend Selection
 
-At offscreen-document initialization:
+At offscreen-document initialization (in `clip.ts`):
 
 ```ts
-if (navigator.gpu && await gpu.requestAdapter()) {
-  // WebGPU — fastest backend
-  backend = 'webgpu';
-  dtype = 'q4'; // default; use 'fp32' for maximum accuracy at the cost of higher memory
-} else if (crossOriginIsolated && SharedArrayBuffer) {
-  // WASM + SIMD + threads — ~3–5x slower than WebGPU
-  backend = 'wasm';
-  dtype = 'q4'; // required for memory efficiency
-} else {
-  // WASM single-thread — legacy fallback, ~1–2 embeddings/sec
-  backend = 'wasm';
-  dtype = 'q4'; // required for memory efficiency
-}
+const backend = await resolveBackend(); // WebGPU if available, else WASM
+const dtype = backend === 'webgpu' ? 'fp16' : 'q4'; // FP16 for max quality, Q4 for memory
 ```
 
-The selected backend and dtype are logged to telemetry (local only) and surfaced in the settings page so users understand their performance tier. Model and quantization are selected at download time based on the detected backend and available memory.
+Backend detection priority:
+1. **WebGPU** — if `navigator.gpu` and `gpu.requestAdapter()` succeeds → FP16
+2. **WASM+SIMD+threads** — if `crossOriginIsolated` and `SharedArrayBuffer` → Q4
+3. **WASM single-thread** — legacy fallback → Q4
+
+Selected backend is logged to console on load: `[CLIP] Loading swapniel99/jina-clip-v1 — backend: webgpu, dtype: fp16`
 
 ### 5.3 Type Detection
 
@@ -210,7 +206,7 @@ CLIP is explicitly *not* used for structured field extraction — it produces se
 
 ### 5.4 Text Preparation for Embedding
 
-`jinaai/jina-clip-v1` supports up to **8192 tokens** architecturally. The active limit is `TEXT_MAX_LENGTH` in `constants.ts` (default: 512), which controls the `max_length` passed to the tokenizer. This is intentionally configurable — raising it requires no model change, only tuning the constant against the embedding latency budget. Text items use a **title + full excerpt** strategy during Phase 2 embedding:
+`swapniel99/jina-clip-v1` supports up to **8192 tokens** architecturally. The active limit is `TEXT_MAX_LENGTH` in `constants.ts` (default: 512), which controls the `max_length` passed to the tokenizer. This is intentionally configurable — raising it requires no model change, only tuning the constant against the embedding latency budget (80ms warm). Text items use a **title + full excerpt** strategy during Phase 2 embedding:
 
 **By item type:**
 

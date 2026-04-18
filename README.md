@@ -25,7 +25,7 @@ All processing, storage, and ML inference happen entirely in your browser. No ac
 Saving an item triggers a two-phase pipeline:
 
 1. **Phase 1 (instant, durable):** Content is extracted and persisted to SQLite on OPFS with `status=pending_embedding`. The card appears immediately in the side panel.
-2. **Phase 2 (async, recoverable):** A CLIP embedding is computed on-device (WebGPU → WASM fallback), then written atomically to SQLite, the HNSW vector index, and the FlexSearch full-text index.
+2. **Phase 2 (async, recoverable):** A CLIP embedding is computed on-device (FP16 via WebGPU for max quality, Q4 via WASM fallback for memory efficiency), then written atomically to SQLite, the HNSW vector index, and the FlexSearch full-text index.
 
 Search runs entirely in the offscreen document: your query is embedded by CLIP, the top-50 results from HNSW and FlexSearch are fused with Reciprocal Rank Fusion, filters are applied, and ranked items are returned — all in under 150ms for a 10k-item library.
 
@@ -40,7 +40,7 @@ Search runs entirely in the offscreen document: your query is embedded by CLIP, 
 | Language | TypeScript (strict) |
 | UI | Preact + TailwindCSS |
 | Storage | SQLite Wasm (`@sqlite.org/sqlite-wasm`) on OPFS |
-| ML | Transformers.js — Jina CLIP v1 (`jinaai/jina-clip-v1`), 512-dim, Q4 (default) |
+| ML | Transformers.js — Jina CLIP v1 (`swapniel99/jina-clip-v1`), 512-dim, FP16 (WebGPU) / Q4 (WASM) |
 | Vector index | `hnswlib-wasm` (HNSW, cosine), persisted to OPFS |
 | Full-text | FlexSearch, persisted to OPFS |
 | Thumbnails | IndexedDB |

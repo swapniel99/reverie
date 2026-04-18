@@ -98,8 +98,8 @@ Goal: a minimally usable UI on top of Phase 1 data.
 
 Goal: CLIP loaded and encoding in the offscreen document, behind the right backend.
 
-- [x] Integrate Transformers.js with `jinaai/jina-clip-v1` (`CLIPTextModelWithProjection` + `CLIPVisionModelWithProjection` + `AutoTokenizer`). Note: `AutoProcessor` does not support `JinaCLIPImageProcessor`; image preprocessing is manual (resize → center-crop 224×224 → normalize → float32 Tensor). Implemented in `src/offscreen/clip.ts`.
-- [x] Backend selection at init: WebGPU (`navigator.gpu.requestAdapter()`) → WASM fallback. Q4 quantization for both backends. ([ARCHITECTURE.md §5.2](ARCHITECTURE.md#52-backend-selection))
+- [x] Integrate Transformers.js with `swapniel99/jina-clip-v1` (`CLIPTextModelWithProjection` + `CLIPVisionModelWithProjection` + `AutoTokenizer`). Note: `AutoProcessor` does not support `JinaCLIPImageProcessor`; image preprocessing is manual (resize → center-crop 224×224 → normalize → float32 Tensor). Implemented in `src/offscreen/clip.ts`.
+- [x] Backend selection at init: WebGPU (`navigator.gpu.requestAdapter()`) → WASM fallback. FP16 for WebGPU (max quality), Q4 for WASM (memory efficiency). ([ARCHITECTURE.md §5.2](ARCHITECTURE.md#52-backend-selection))
 - [x] Model download flow: `clip-download` Chrome runtime Port streams `ProgressInfo` events to caller; weights cached via Cache API; CSP-allowlisted origin only.
 - [x] Warm-start check: `loadClip()` is idempotent — returns immediately if same model version already loaded.
 - [x] `clip.encodeText` and `clip.encodeImage` exposed through the typed message bus (`clip.encodeText`, `clip.encodeImage`, `clip.load`, `clip.status` kinds). Returns `Float32Array`. `TEXT_MAX_LENGTH` read from `schema_meta` via `constants.ts`.

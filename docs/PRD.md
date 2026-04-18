@@ -223,7 +223,7 @@ A frictionless experience requires that AI processing does not interfere with th
 | Performance Metric | Target Threshold | Implementation Detail |
 | :--- | :--- | :--- |
 | **Search Retrieval (p95)** | < 150ms for corpora up to 50k items | HNSW ANN index + RRF fusion in offscreen document [[5]](#ref5), [[26]](#ref26) |
-| **Embedding Generation (warm, p50)** | < 80ms per text snippet; < 150ms per image | WebGPU CLIP inference (`jinaai/jina-clip-v1`); Q4 quantized weights (default) [[4]](#ref4), [[26]](#ref26) |
+| **Embedding Generation (warm, p50)** | < 80ms per text snippet; < 150ms per image | CLIP inference (`swapniel99/jina-clip-v1`); FP16 on WebGPU (primary), Q4 on WASM (fallback) [[4]](#ref4), [[26]](#ref26) |
 | **Model Warm Start** | < 1s | Model weights cached in Cache API; shaders cached by browser [[5]](#ref5) |
 | **Model Cold Start (first run)** | < 30s on broadband | One-time ~150MB CLIP download; progress shown in onboarding |
 | **UI Responsiveness** | < 16ms frame budget (60 FPS) | All inference and ranking offloaded to offscreen document [[3]](#ref3) |

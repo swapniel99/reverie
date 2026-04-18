@@ -14,7 +14,7 @@ vi.mock('@huggingface/transformers', () => {
 
   return {
     AutoTokenizer: {
-      from_pretrained: vi.fn().mockResolvedValue((text: string) => ({ input_ids: [] })),
+      from_pretrained: vi.fn().mockResolvedValue((_text: string) => ({ input_ids: [] })),
     },
     CLIPTextModelWithProjection: {
       from_pretrained: vi.fn().mockResolvedValue(makeModel()),
@@ -48,7 +48,7 @@ vi.mock('@huggingface/transformers', () => {
   }
 })
 
-import { loadClip, encodeText, encodeImage, getBackend } from '../../src/offscreen/clip'
+import { loadClip, encodeText, encodeImage } from '../../src/offscreen/clip'
 
 describe('CLIP embedding perf (mocked)', () => {
   beforeAll(async () => {

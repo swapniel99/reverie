@@ -8,7 +8,7 @@ vi.mock('../../src/offscreen/clip', () => ({
   loadClip: vi.fn().mockResolvedValue(undefined),
   encodeText: vi.fn().mockResolvedValue(new Float32Array(512).fill(0.1)),
   encodeImage: vi.fn().mockResolvedValue(new Float32Array(512).fill(0.2)),
-  getLoadedModelVersion: vi.fn().mockReturnValue('jinaai/jina-clip-v1'),
+  getLoadedModelVersion: vi.fn().mockReturnValue('swapniel99/jina-clip-v1'),
 }))
 
 vi.mock('../../src/offscreen/vector-index', () => ({
