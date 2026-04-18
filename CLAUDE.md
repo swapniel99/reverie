@@ -44,7 +44,7 @@ pnpm test:e2e --grep "test name"
 | Language | TypeScript strict mode |
 | UI | Preact + TailwindCSS (side panel + options page) |
 | Storage | SQLite Wasm (`@sqlite.org/sqlite-wasm`) over OPFS, IndexedDB for thumbnails, Cache API for model weights |
-| ML | Transformers.js — Jina CLIP v1 (`jinaai/jina-clip-v1`), FP32 or Q4 quantization |
+| ML | Transformers.js — Jina CLIP v1 (`swapniel99/jina-clip-v1`), FP16 (WebGPU) or Q4 (WASM) |
 | Vector index | `hnswlib-wasm` (HNSW, cosine distance), persisted to OPFS |
 | Full-text search | FlexSearch, persisted to OPFS |
 | Tests | Vitest (unit), Playwright (e2e with real Chrome profile) |
@@ -264,11 +264,15 @@ See ARCHITECTURE.md §12 for the full procedure.
 
 ## ML Model Details
 
-Reverie uses **`jinaai/jina-clip-v1`** via Transformers.js, producing 512-dim embeddings. The model supports up to **8192 tokens** architecturally; the active limit is set via `constants.ts` (`TEXT_MAX_LENGTH`, default 512) and is intentionally configurable without a model change. Backend detection and quantization selection:
+Reverie uses **`swapniel99/jina-clip-v1`** (custom version) via Transformers.js, producing 512-dim embeddings. The model supports up to **8192 tokens** architecturally; the active limit is set via `constants.ts` (`TEXT_MAX_LENGTH`, default 512) and is intentionally configurable without a model change.
 
-- **WebGPU:** Available if `navigator.gpu` and `gpu.requestAdapter()` succeed. Defaults to Q4; FP32 available for maximum accuracy at higher memory cost. ~30–80ms per text embedding, ~80–150ms per image.
-- **WASM+SIMD+threads:** Requires `crossOriginIsolated` and `SharedArrayBuffer`. Uses Q4 (4-bit) quantization for memory efficiency. ~3–5x slower than WebGPU.
-- **WASM single-thread:** Fallback for legacy browsers. Uses Q4. ~1–2 embeddings/sec.
+**Backend selection and quantization:**
+- **WebGPU (primary):** Available if `navigator.gpu` and `gpu.requestAdapter()` succeed. Uses **FP16** for maximum accuracy with reasonable memory footprint. ~30–80ms per text embedding, ~80–150ms per image.
+- **WASM fallback:** `resolveBackend()` in `clip.ts` (line 61) falls back to WASM if WebGPU unavailable. Uses **Q4** (4-bit quantization) for memory efficiency.
+  - WASM+SIMD+threads: Requires `crossOriginIsolated` and `SharedArrayBuffer`. ~3–5x slower than WebGPU.
+  - WASM single-thread: Legacy fallback. ~1–2 embeddings/sec.
+
+Dtype selection in `clip.ts` (line 91): hardcoded via `DEFAULT_QUANTIZATION` per backend choice. Update `constants.ts` to change default.
 
 ⚠️ **Image preprocessing is manual.** `AutoProcessor` does not support `JinaCLIPImageProcessor`. Images must be resized (shortest side → 224px), center-cropped to 224×224, normalized with Jina CLIP constants (mean `[0.48145466, 0.4578275, 0.40821073]`, std `[0.26862954, 0.26130258, 0.27577711]`), and passed as a `[1, 3, 224, 224]` float32 `Tensor` directly to `CLIPVisionModelWithProjection`.
 

@@ -26,7 +26,6 @@ if (env.backends.onnx.wasm) {
 }
 import {
   DEFAULT_MODEL_VERSION,
-  DEFAULT_QUANTIZATION,
   DEFAULT_TEXT_MAX_LENGTH,
 } from '../shared/constants'
 
@@ -86,9 +85,8 @@ export async function loadClip(opts: ClipLoadOptions = {}): Promise<void> {
   const backend = await resolveBackend()
   selectedBackend = backend
 
-  // For WASM backend, Q4 is required for memory efficiency.
-  // For WebGPU, use Q4 by default (configurable to fp32 later).
-  const dtype = DEFAULT_QUANTIZATION
+  // FP16 for WebGPU (max quality), Q4 for WASM (memory efficiency).
+  const dtype: 'fp16' | 'q4' = backend === 'webgpu' ? 'fp16' : 'q4'
 
   const progressCallback = opts.onProgress ? opts.onProgress : undefined
 
