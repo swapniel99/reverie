@@ -84,6 +84,7 @@ export async function loadClip(opts: ClipLoadOptions = {}): Promise<void> {
 
   // FP16 for WebGPU (max quality), Q4 for WASM (memory efficiency).
   const dtype: 'fp16' | 'q4' = backend === 'webgpu' ? 'fp16' : 'q4'
+  // console.log(`[CLIP] Loading ${modelVersion} — backend: ${backend}, dtype: ${dtype}`)
 
   const progressCallback = opts.onProgress ? opts.onProgress : undefined
 
