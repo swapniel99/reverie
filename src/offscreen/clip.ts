@@ -24,10 +24,7 @@ if (env.backends.onnx.wasm) {
   env.backends.onnx.wasm.numThreads = 1
   env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL('/')
 }
-import {
-  DEFAULT_MODEL_VERSION,
-  DEFAULT_TEXT_MAX_LENGTH,
-} from '../shared/constants'
+import { DEFAULT_MODEL_VERSION, DEFAULT_TEXT_MAX_LENGTH } from '../shared/constants'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
