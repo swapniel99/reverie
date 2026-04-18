@@ -1,4 +1,5 @@
 import type { GridItem, ItemType } from '../../offscreen/db'
+import type { SearchResultItem } from '../../offscreen/search'
 import { ItemCard } from './ItemCard'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -8,6 +9,8 @@ export type DatePreset = 'all' | 'today' | 'week' | 'month'
 export type Filters = {
   item_type: ItemType | null
   datePreset: DatePreset
+  dominantColor: string | null
+  clipLabel: string | null
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -51,8 +54,59 @@ function applyFilters(items: GridItem[], filters: Filters): GridItem[] {
     if (item.pinned === 1) return false // pinned items shown in strip only
     if (filters.item_type !== null && item.item_type !== filters.item_type) return false
     if (filters.datePreset !== 'all' && item.created_at < cutoff) return false
+    if (filters.dominantColor || filters.clipLabel) {
+      const meta: Record<string, unknown> = item.metadata_json
+        ? (JSON.parse(item.metadata_json) as Record<string, unknown>)
+        : {}
+      if (filters.dominantColor && meta.dominant_color !== filters.dominantColor) return false
+      if (
+        filters.clipLabel &&
+        !(
+          Array.isArray(meta.clip_labels) &&
+          (meta.clip_labels as string[]).includes(filters.clipLabel)
+        )
+      )
+        return false
+    }
     return true
   })
+}
+
+/** Extract distinct dominant colors from items that have visual metadata. */
+function extractColors(items: GridItem[]): string[] {
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (!item.metadata_json) continue
+    try {
+      const meta = JSON.parse(item.metadata_json) as Record<string, unknown>
+      if (typeof meta.dominant_color === 'string') seen.add(meta.dominant_color)
+    } catch {
+      // ignore
+    }
+  }
+  return Array.from(seen).sort()
+}
+
+/** Extract top clip_labels across visible items. */
+function extractLabels(items: GridItem[]): string[] {
+  const counts = new Map<string, number>()
+  for (const item of items) {
+    if (!item.metadata_json) continue
+    try {
+      const meta = JSON.parse(item.metadata_json) as Record<string, unknown>
+      if (Array.isArray(meta.clip_labels)) {
+        for (const label of meta.clip_labels as string[]) {
+          counts.set(label, (counts.get(label) ?? 0) + 1)
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([label]) => label)
 }
 
 // ─── Pinned strip ─────────────────────────────────────────────────────────────
@@ -77,7 +131,11 @@ type Props = {
   pinnedItems: GridItem[]
   filters: Filters
   loading: boolean
+  searchQuery: string
+  searchResults: SearchResultItem[] | null
+  searching: boolean
   onFiltersChange: (f: Filters) => void
+  onSearchChange: (q: string) => void
   onOpenDetail: (id: number) => void
   onPin: (id: number, currentlyPinned: boolean) => void
   onRetry: (id: number) => void
@@ -88,15 +146,43 @@ export function GridView({
   pinnedItems,
   filters,
   loading,
+  searchQuery,
+  searchResults,
+  searching,
   onFiltersChange,
+  onSearchChange,
   onOpenDetail,
   onPin,
   onRetry,
 }: Props) {
-  const filtered = applyFilters(items, filters)
+  const isSearchMode = searchQuery.trim().length > 0
+  const filtered = isSearchMode ? [] : applyFilters(items, filters)
+  const rawSearchResults = searchResults ?? []
+  const filteredSearchResults =
+    filters.dominantColor || filters.clipLabel
+      ? applyFilters(rawSearchResults as GridItem[], {
+          ...filters,
+          item_type: null,
+          datePreset: 'all',
+        })
+      : rawSearchResults
+  const displayItems: GridItem[] = isSearchMode ? filteredSearchResults : filtered
 
   return (
     <div class="flex flex-col h-full">
+      {/* Search input */}
+      <div class="px-4 py-2 border-b border-border shrink-0">
+        <input
+          type="search"
+          value={searchQuery}
+          onInput={(e) => onSearchChange((e.target as HTMLInputElement).value)}
+          placeholder="Search saved items…"
+          class="w-full rounded-md border border-border bg-surface px-3 py-1.5 text-sm
+                 text-text-primary placeholder:text-text-tertiary
+                 focus:border-accent focus:outline-none transition-colors duration-fast ease-smooth"
+        />
+      </div>
+
       {/* Type filter chips */}
       <div class="flex gap-1.5 px-4 py-2 overflow-x-auto border-b border-border shrink-0">
         {TYPE_FILTERS.map(({ value, label }) => {
@@ -140,10 +226,58 @@ export function GridView({
         </select>
       </div>
 
+      {/* Visual filters — color and label chips from metadata_json (images only) */}
+      {(() => {
+        const sourceItems = isSearchMode ? (searchResults ?? []) : items
+        const colors = extractColors(sourceItems)
+        const labels = extractLabels(sourceItems)
+        if (colors.length === 0 && labels.length === 0) return null
+        return (
+          <div class="flex flex-wrap gap-1.5 px-4 py-2 border-b border-border shrink-0">
+            {colors.map((color) => {
+              const active = filters.dominantColor === color
+              return (
+                <button
+                  key={color}
+                  onClick={() =>
+                    onFiltersChange({ ...filters, dominantColor: active ? null : color })
+                  }
+                  class={[
+                    'shrink-0 rounded-full px-2.5 py-0.5 text-xs border transition-colors duration-fast ease-smooth capitalize',
+                    active
+                      ? 'bg-accent-subtle text-accent border-accent'
+                      : 'border-border text-text-secondary hover:border-border-strong',
+                  ].join(' ')}
+                >
+                  {color}
+                </button>
+              )
+            })}
+            {labels.map((label) => {
+              const active = filters.clipLabel === label
+              return (
+                <button
+                  key={label}
+                  onClick={() => onFiltersChange({ ...filters, clipLabel: active ? null : label })}
+                  class={[
+                    'shrink-0 rounded-full px-2.5 py-0.5 text-xs border transition-colors duration-fast ease-smooth',
+                    active
+                      ? 'bg-accent-subtle text-accent border-accent'
+                      : 'border-border text-text-secondary hover:border-border-strong',
+                  ].join(' ')}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        )
+      })()}
+
       {/* Scrollable content */}
       <div class="flex-1 overflow-y-auto">
-        {/* Top of Mind pinned strip */}
-        {pinnedItems.length > 0 && (
+        {/* Top of Mind pinned strip — hidden during search */}
+        {!isSearchMode && pinnedItems.length > 0 && (
           <section class="px-4 py-3 border-b border-border">
             <p class="text-xs font-medium text-text-tertiary uppercase tracking-wide mb-2">
               📌 Top of Mind
@@ -157,24 +291,32 @@ export function GridView({
         )}
 
         {/* Items list */}
-        {loading ? (
+        {(loading && !isSearchMode) || searching ? (
           <div class="flex items-center justify-center py-16">
-            <p class="text-sm text-text-tertiary animate-pulse-soft">Loading…</p>
+            <p class="text-sm text-text-tertiary animate-pulse-soft">
+              {searching ? 'Searching…' : 'Loading…'}
+            </p>
           </div>
-        ) : filtered.length === 0 ? (
+        ) : displayItems.length === 0 ? (
           <div class="flex flex-col items-center justify-center py-16 px-6 text-center gap-2">
             <p class="text-sm font-medium text-text-secondary">
-              {items.length === 0 ? 'Nothing saved yet' : 'No items match your filters'}
+              {isSearchMode
+                ? 'No results'
+                : items.length === 0
+                  ? 'Nothing saved yet'
+                  : 'No items match your filters'}
             </p>
             <p class="text-xs text-text-tertiary">
-              {items.length === 0
-                ? 'Right-click a page or image and choose "Save … to Reverie"'
-                : 'Try a different type or date range'}
+              {isSearchMode
+                ? 'Try different keywords or remove filters'
+                : items.length === 0
+                  ? 'Right-click a page or image and choose "Save … to Reverie"'
+                  : 'Try a different type or date range'}
             </p>
           </div>
         ) : (
           <ul class="flex flex-col gap-2 p-4">
-            {filtered.map((item) => (
+            {displayItems.map((item) => (
               <ItemCard
                 key={item.id}
                 item={item}

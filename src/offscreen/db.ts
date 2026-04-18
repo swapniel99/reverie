@@ -496,6 +496,22 @@ export class Repository {
     )
   }
 
+  /** Fetch grid projections for a set of item IDs (order matches input array). */
+  async fetchItemsByIds(ids: number[]): Promise<GridItem[]> {
+    if (ids.length === 0) return []
+    const placeholders = ids.map(() => '?').join(', ')
+    const rows = await this.client.selectObjects<GridItem>(
+      `SELECT id, title, item_type, status, pinned, source_url, tags_json,
+              thumbnail_blob_id, created_at, metadata_json
+         FROM items
+        WHERE id IN (${placeholders})`,
+      ids
+    )
+    // Re-order to match input (SQL IN does not guarantee order).
+    const byId = new Map(rows.map((r) => [r.id, r]))
+    return ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []))
+  }
+
   /** Update plain_text for Focus Mode write-back. Single-row write. */
   async updatePlainText(id: number, text: string): Promise<void> {
     await this.client.exec('UPDATE items SET plain_text = ?, updated_at = ? WHERE id = ?', [

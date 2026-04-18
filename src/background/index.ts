@@ -501,6 +501,8 @@ const OFFSCREEN_KINDS = new Set([
   'clip.encodeImage',
   // M6 — Phase 2 job retry (panel-initiated)
   'db.jobs.retry',
+  // M7 — Hybrid search
+  'search.query',
 ])
 
 chrome.runtime.onMessage.addListener((message: Envelope, sender, sendResponse) => {

@@ -7,6 +7,7 @@ import type { Item, Repository, DatabaseClient, JobKind } from './db'
 import { encodeText, encodeImage, loadClip, getLoadedModelVersion } from './clip'
 import { addVector, updateVector, initVectorIndex } from './vector-index'
 import { addDocument, updateDocument, loadTextIndex } from './text-index'
+import { extractImageVisualMetadata } from './image-metadata'
 import { DEFAULT_MODEL_VERSION } from '../shared/constants'
 
 export type JobRow = { id: number; item_id: number; kind: JobKind; attempts: number }
@@ -81,6 +82,7 @@ export async function executeJob(
   await ensureTextIndex()
 
   let embedding: Float32Array
+  let updatedMetadataJson: string | null = item.metadata_json ?? null
 
   if (item.item_type === 'image') {
     const meta = item.metadata_json
@@ -92,6 +94,15 @@ export async function executeJob(
       embedding = imageUrl
         ? await encodeImage(imageUrl)
         : await encodeText(prepareEmbeddingText(item))
+
+      if (imageUrl) {
+        try {
+          const visualMeta = await extractImageVisualMetadata(imageUrl, embedding)
+          updatedMetadataJson = JSON.stringify({ ...meta, ...visualMeta })
+        } catch {
+          // Visual metadata is best-effort — don't fail the embed job.
+        }
+      }
     } catch {
       // Image fetch failed — fall back to text embedding
       embedding = await encodeText(prepareEmbeddingText(item))
@@ -109,6 +120,7 @@ export async function executeJob(
       embedding: embeddingBlob,
       embedding_model_version: modelVersion,
       status: 'indexed',
+      ...(updatedMetadataJson !== item.metadata_json ? { metadata_json: updatedMetadataJson } : {}),
     })
     await repo.completeJob(job.id)
   })

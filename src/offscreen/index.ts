@@ -11,6 +11,7 @@ import type { InsertItem, ListItemOptions } from './db'
 import { loadClip, encodeText, encodeImage, getBackend, isLoaded } from './clip'
 import { executeJob, type JobRow } from './job-executor'
 import { bootstrapVectorIndex } from './vector-index'
+import { hybridSearch, type SearchFilters } from './search'
 
 // ─── Item update helper ───────────────────────────────────────────────────────
 
@@ -315,6 +316,19 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
       const { itemId } = message.payload as { itemId: number }
       const jobId = await repo.retryFailedItem(itemId)
       return { id: message.id, kind: 'db.jobs.retry.response', payload: { jobId } }
+    }
+
+    // ── M7 — Hybrid search ────────────────────────────────────────────────────
+
+    case 'search.query': {
+      await dbReady
+      const { query, filters, requestId } = message.payload as {
+        query: string
+        filters: SearchFilters
+        requestId: string
+      }
+      const results = await hybridSearch(query, repo, filters)
+      return { id: message.id, kind: 'search.query.response', payload: { results, requestId } }
     }
 
     default:
