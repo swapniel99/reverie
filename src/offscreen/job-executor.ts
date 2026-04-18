@@ -129,12 +129,21 @@ export async function executeJob(
   const tags: string[] = item.tags_json ? (JSON.parse(item.tags_json) as string[]) : []
   const body = item.plain_text ?? ''
 
+  // Merge CLIP-generated visual labels into the keyword index so that images are
+  // searchable by their auto-detected category (e.g. "nature", "architecture").
+  // clip_labels are only present on image items that had a resolvable imageUrl.
+  const clipLabels: string[] =
+    updatedMetadataJson
+      ? ((JSON.parse(updatedMetadataJson) as Record<string, unknown>).clip_labels as string[] | undefined) ?? []
+      : []
+  const indexTags = clipLabels.length > 0 ? [...tags, ...clipLabels] : tags
+
   if (job.kind === 'reindex') {
     updateVector(job.item_id, embedding)
-    updateDocument(job.item_id, item.title, body, tags)
+    updateDocument(job.item_id, item.title, body, indexTags)
   } else {
     addVector(job.item_id, embedding)
-    addDocument(job.item_id, item.title, body, tags)
+    addDocument(job.item_id, item.title, body, indexTags)
   }
 
   return { itemId: job.item_id, item_type: item.item_type, title: item.title, status: 'indexed' }
