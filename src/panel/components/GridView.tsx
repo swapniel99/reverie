@@ -161,10 +161,10 @@ export function GridView({
   const filteredSearchResults =
     filters.dominantColor || filters.clipLabel
       ? applyFilters(rawSearchResults as GridItem[], {
-          ...filters,
-          item_type: null,
-          datePreset: 'all',
-        })
+        ...filters,
+        item_type: null,
+        datePreset: 'all',
+      })
       : rawSearchResults
   const displayItems: GridItem[] = isSearchMode ? filteredSearchResults : filtered
 
@@ -260,7 +260,7 @@ export function GridView({
                   key={label}
                   onClick={() => onFiltersChange({ ...filters, clipLabel: active ? null : label })}
                   class={[
-                    'shrink-0 rounded-full px-2.5 py-0.5 text-xs border transition-colors duration-fast ease-smooth',
+                    'shrink-0 rounded-full px-2.5 py-0.5 text-xs border transition-colors duration-fast ease-smooth capitalize',
                     active
                       ? 'bg-accent-subtle text-accent border-accent'
                       : 'border-border text-text-secondary hover:border-border-strong',
