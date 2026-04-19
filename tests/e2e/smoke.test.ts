@@ -39,11 +39,9 @@ test('M4: side panel renders grid view', async () => {
     // Header "Reverie" title is always visible
     await expect(panelPage.locator('button:has-text("Reverie")')).toBeVisible({ timeout: 5_000 })
 
-    // Type filter chips are rendered (at minimum "All")
-    await expect(panelPage.getByRole('button', { name: 'All', exact: true })).toBeVisible()
-
-    // Date preset dropdown is present
-    await expect(panelPage.locator('select')).toBeVisible()
+    // Type and date filter selects are rendered
+    await expect(panelPage.locator('select').first()).toBeVisible()
+    await expect(panelPage.locator('select').nth(1)).toBeVisible()
 
     // Debug details element is present (collapsed by default)
     await expect(panelPage.locator('details')).toBeVisible()
@@ -114,9 +112,7 @@ test('M4: grid reloads items after service worker suspension', async () => {
     await expect(panelPage.locator('button:has-text("Reverie")')).toBeVisible({ timeout: 5_000 })
 
     // Filter bar (always rendered) confirms the panel fully mounted — no blank screen
-    await expect(panelPage.getByRole('button', { name: 'All', exact: true })).toBeVisible({
-      timeout: 5_000,
-    })
+    await expect(panelPage.locator('select').first()).toBeVisible({ timeout: 5_000 })
   } finally {
     await context.close()
   }
@@ -208,9 +204,7 @@ test('M6: orphaned pending items are recovered on startup', async () => {
 
     // After recovery, the orphaned item should either have a jobs row or be in grid
     // We verify the panel loaded without errors (orphan recovery doesn't crash the SW)
-    await expect(panelPage.getByRole('button', { name: 'All', exact: true })).toBeVisible({
-      timeout: 5_000,
-    })
+    await expect(panelPage.locator('select').first()).toBeVisible({ timeout: 5_000 })
   } finally {
     await context.close()
   }
