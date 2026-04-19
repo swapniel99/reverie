@@ -48,6 +48,7 @@ export const CLIP_LABELS = [
   // ── Information & Work ────────────────────────────────────────────────────
   'politics and current events',
   'business and finance',
+  'investments and trading',
   'science and discovery',
   'data and analytics',
   'legal and official',
@@ -90,7 +91,6 @@ export async function computeClipLabels(
     scores.push([label, dot])
   }
 
-  /*
   // Debug: Show top candidates before filtering
   const allSorted = [...scores].sort((a, b) => b[1] - a[1])
   console.log(
@@ -100,12 +100,10 @@ export async function computeClipLabels(
       .map(([l, s]) => `${l} (${s.toFixed(3)})`)
       .join(', ')
   )
-  */
 
   const filtered = scores.filter(([, score]) => score >= minScore)
   const top = filtered.sort((a, b) => b[1] - a[1]).slice(0, topK)
 
-  /*
   if (top.length > 0) {
     console.log(
       `[CLIP Labels] Threshold: ${minScore}. Final labels:`,
@@ -114,7 +112,6 @@ export async function computeClipLabels(
   } else {
     console.log(`[CLIP Labels] Threshold: ${minScore}. No labels passed threshold.`)
   }
-  */
 
   return top.map(([label]) => label)
 }
