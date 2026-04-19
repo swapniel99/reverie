@@ -8,7 +8,9 @@ import { DEFAULT_CLIP_LABELS_TOP_K, DEFAULT_CLIP_LABELS_THRESHOLD } from '../sha
 
 // ─── Zero-shot label set ──────────────────────────────────────────────────────
 
-export const CLIP_LABELS = [
+// ─── Zero-shot label set ──────────────────────────────────────────────────────
+
+export const TOPIC_LABELS = [
   // ── Environment & Nature ──────────────────────────────────────────────────
   'nature and landscape',
   'home and interior',
@@ -54,12 +56,24 @@ export const CLIP_LABELS = [
   'legal and official',
   'internet culture and social media',
   'literature and storytelling',
+] as const
 
-  // ── Visual Styles ─────────────────────────────────────────────────────────
+export const MEDIA_FORMAT_LABELS = [
+  'screenshot',
+  'meme or internet culture',
+  'illustration and drawing',
+  'diagram and chart',
+  'photograph',
+  'poster or flyer',
+  'book cover',
   'textures and abstract art',
 ] as const
 
+export const CLIP_LABELS = [...TOPIC_LABELS, ...MEDIA_FORMAT_LABELS] as const
+
 export type ClipLabel = (typeof CLIP_LABELS)[number]
+
+const FORMAT_LABEL_SET = new Set<string>(MEDIA_FORMAT_LABELS)
 
 // ─── Dominant color label set ─────────────────────────────────────────────────
 
@@ -118,36 +132,29 @@ export async function computeClipLabels(
 ): Promise<string[]> {
   await ensureLabelEmbeddings()
 
-  const scores: Array<[string, number]> = []
+  const formatMatches: Array<[string, number]> = []
+  const topicMatches: Array<[string, number]> = []
+
   for (const [label, vec] of labelEmbeddings) {
     let dot = 0
     for (let i = 0; i < embedding.length; i++) dot += embedding[i] * vec[i]
-    scores.push([label, dot])
+
+    if (dot >= minScore) {
+      if (FORMAT_LABEL_SET.has(label)) {
+        formatMatches.push([label, dot])
+      } else {
+        topicMatches.push([label, dot])
+      }
+    }
   }
 
-  // // Debug: Show top candidates before filtering
-  // const allSorted = [...scores].sort((a, b) => b[1] - a[1])
-  // console.log(
-  //   `[CLIP Labels] Top candidates (pre-threshold):`,
-  //   allSorted
-  //     .slice(0, 5)
-  //     .map(([l, s]) => `${l} (${s.toFixed(3)})`)
-  //     .join(', ')
-  // )
+  // Sort and select
+  const bestFormat = formatMatches.sort((a, b) => b[1] - a[1]).slice(0, 1)
+  const bestTopics = topicMatches.sort((a, b) => b[1] - a[1]).slice(0, topK)
 
-  const filtered = scores.filter(([, score]) => score >= minScore)
-  const top = filtered.sort((a, b) => b[1] - a[1]).slice(0, topK)
-
-  // if (top.length > 0) {
-  //   console.log(
-  //     `[CLIP Labels] Threshold: ${minScore}. Final labels:`,
-  //     top.map(([l, s]) => `${l} (${s.toFixed(3)})`).join(', ')
-  //   )
-  // } else {
-  //   console.log(`[CLIP Labels] Threshold: ${minScore}. No labels passed threshold.`)
-  // }
-
-  return top.map(([label]) => label)
+  // Merge: Format first, then Topics
+  const final = [...bestFormat, ...bestTopics]
+  return final.map(([label]) => label)
 }
 
 /**
