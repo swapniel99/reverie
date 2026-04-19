@@ -26,14 +26,14 @@ export const TOPIC_LABELS = [
   'computing and hardware',
   'consumer products and gear',
   'transportation and vehicles',
-  'software development and source code',
+  'programming, code and developers',
   'gaming and esports',
   'cars and automotive',
 
   // ── People & Culture ──────────────────────────────────────────────────────
   'people and portraits',
-  'fashion, apparel and clothing',
-  'art and design',
+  'clothing and apparel',
+  'paintings and fine art',
   'music and performance',
   'movies and television',
   'sports and fitness',
@@ -55,8 +55,8 @@ export const TOPIC_LABELS = [
   'science and discovery',
   'data and analytics',
   'legal and official',
-  'user interface and web design',
-  'internet culture and social media',
+  'software, apps and user interfaces',
+  'internet and web services',
   'literature and storytelling',
 ] as const
 
