@@ -1,16 +1,16 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code (claude.ai/code) working in this repo.
 
 # Reverie
 
-A local-first Manifest V3 Chrome extension for frictionless capture and semantic retrieval of web content. All processing, storage, and ML inference happen entirely on-device — no user data leaves the browser.
+Local-first Manifest V3 Chrome extension for frictionless capture + semantic retrieval of web content. All processing, storage, ML inference on-device — no user data leaves browser.
 
 ## Project Docs
 
 - `docs/PRD.md` — product requirements, data schema, performance targets, KPIs
 - `docs/ARCHITECTURE.md` — component design, storage tiers, indexing pipeline, search, messaging protocol, model upgrade procedure
-- `docs/PLAN.md` — milestone-based development plan (M0–M9), each with exit criteria
+- `docs/PLAN.md` — milestone-based dev plan (M0–M9), each with exit criteria
 
 ## Commands
 
@@ -30,11 +30,11 @@ pnpm test tests/unit/port.test.ts
 pnpm test:e2e --grep "test name"
 ```
 
-> M0–M6 are complete. All commands above are available.
+> M0–M6 complete. All commands above available.
 
-**E2E prerequisite:** `pnpm test:e2e` runs against `dist/` — always run `pnpm build` first. Playwright uses `headless: false`; on Linux CI wrap with `xvfb-run`.
+**E2E prerequisite:** `pnpm test:e2e` runs against `dist/` — run `pnpm build` first. Playwright uses `headless: false`; on Linux CI wrap with `xvfb-run`.
 
-**Dev workflow:** `pnpm dev` runs `vite build --watch` — there is no dev server. Load `dist/` as an unpacked extension in `chrome://extensions`, then reload the extension after each build cycle.
+**Dev workflow:** `pnpm dev` runs `vite build --watch` — no dev server. Load `dist/` as unpacked extension in `chrome://extensions`, reload after each build cycle.
 
 ## Tech Stack
 
@@ -51,12 +51,12 @@ pnpm test:e2e --grep "test name"
 
 ## UI Theming
 
-All visual design decisions live in one place: `src/shared/tokens.css`. This is the only file to edit when experimenting with themes, palettes, or motion timing — components never hardcode colors, durations, or easing.
+All visual design decisions in one place: `src/shared/tokens.css`. Only file to edit for themes, palettes, or motion timing — components never hardcode colors, durations, or easing.
 
 **How it works:**
 - `src/shared/tokens.css` defines CSS custom properties for both `:root` (light) and `.dark` themes
-- `tailwind.config.js` maps those vars to semantic Tailwind classes via the `<alpha-value>` pattern — enabling opacity modifiers like `bg-accent/50`
-- Dark mode is toggled by adding/removing `class="dark"` on `<html>`
+- `tailwind.config.js` maps vars to semantic Tailwind classes via `<alpha-value>` pattern — enables opacity modifiers like `bg-accent/50`
+- Dark mode toggled by adding/removing `class="dark"` on `<html>`
 
 **Semantic color classes** (use these, not raw Tailwind palette classes like `bg-indigo-600`):
 
@@ -75,7 +75,7 @@ All visual design decisions live in one place: `src/shared/tokens.css`. This is 
 | `bg-accent-subtle` | Low-emphasis accent tint |
 | `text-success` / `text-warning` / `text-error` | Status colors |
 
-**Animation classes** (keyframes defined in `tailwind.config.js`, timings from tokens):
+**Animation classes** (keyframes in `tailwind.config.js`, timings from tokens):
 
 | Class | Use case |
 | :--- | :--- |
@@ -86,9 +86,9 @@ All visual design decisions live in one place: `src/shared/tokens.css`. This is 
 | `animate-badge-in` | Status badges appearing on cards |
 | `animate-pulse-soft` | "Indexing…" / loading states |
 
-Transition utilities use the same tokens: `transition-colors duration-fast ease-smooth`.
+Transition utilities use same tokens: `transition-colors duration-fast ease-smooth`.
 
-To experiment with a new theme: change the CSS var values in `src/shared/tokens.css` under `:root` or `.dark` — all components update automatically.
+New theme: change CSS var values in `src/shared/tokens.css` under `:root` or `.dark` — all components update automatically.
 
 ## Source Structure
 
@@ -140,25 +140,25 @@ vite.config.ts       # offscreen/index.html added as explicit Rollup input (crxj
 
 ## Architecture Constraints — Non-Negotiable
 
-These rules apply to every PR. Violating them breaks the architecture.
+Apply to every PR. Violating breaks architecture.
 
-1. **Single compute host.** The offscreen document is the only component that may import SQLite Wasm, FlexSearch, or Transformers.js. The side panel and content scripts must never touch these directly.
+1. **Single compute host.** Offscreen document only component allowed to import SQLite Wasm, FlexSearch, or Transformers.js. Side panel and content scripts must never touch these directly.
 
-2. **Transactional writes.** Any write that spans more than one row or store (SQLite + FlexSearch) must be wrapped so partial state is impossible on crash.
+2. **Transactional writes.** Any write spanning more than one row or store (SQLite + FlexSearch) must be wrapped so partial state impossible on crash.
 
-3. **No network surprises.** The CSP allows only the pinned Hugging Face mirror for `connect-src`. Image/video display fetches are handled by the service worker fetch proxy (which injects `CORP: cross-origin`), not by outbound XHR/fetch from extension pages. Every new dependency must be audited for runtime `fetch()` calls. The Playwright network audit test is the enforcement gate — it fails the build on unexpected outbound requests.
+3. **No network surprises.** CSP allows only pinned Hugging Face mirror for `connect-src`. Image/video display fetches handled by service worker fetch proxy (injects `CORP: cross-origin`), not outbound XHR/fetch from extension pages. Every new dependency must be audited for runtime `fetch()` calls. Playwright network audit test is enforcement gate — fails build on unexpected outbound requests.
 
-4. **Never hardcode model constants.** Embedding dimension, model ID, quantization, and `TEXT_MAX_LENGTH` (the tokenizer `max_length`) are read from `schema_meta` and a single constants module — never hardcoded elsewhere. This keeps the model upgrade path (ARCHITECTURE.md §12) cheap and allows tuning the token budget without a model change.
+4. **Never hardcode model constants.** Embedding dimension, model ID, quantization, and `TEXT_MAX_LENGTH` (tokenizer `max_length`) read from `schema_meta` and single constants module — never hardcoded elsewhere. Keeps model upgrade path (ARCHITECTURE.md §12) cheap, allows tuning token budget without model change.
 
-5. **60 FPS side panel.** The side panel thread must never block on inference or ranking. All heavy work goes to the offscreen document via `chrome.runtime.sendMessage`.
+5. **60 FPS side panel.** Side panel thread must never block on inference or ranking. All heavy work goes to offscreen document via `chrome.runtime.sendMessage`.
 
-6. **Durable two-phase pipeline.** Phase 1 (capture + persist) must complete and ACK before Phase 2 (embed + index) starts. No save is ever lost. See ARCHITECTURE.md §4.
+6. **Durable two-phase pipeline.** Phase 1 (capture + persist) must complete and ACK before Phase 2 (embed + index) starts. No save ever lost. See ARCHITECTURE.md §4.
 
-7. **Cross-origin isolation required.** The offscreen document must be served with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without these, `SharedArrayBuffer` and OPFS sync access handles are unavailable, breaking SQLite Wasm.
+7. **Cross-origin isolation required.** Offscreen document must be served with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without these, `SharedArrayBuffer` and OPFS sync access handles unavailable, breaking SQLite Wasm.
 
 ## Messaging Protocol
 
-All inter-component communication uses a typed envelope:
+All inter-component communication uses typed envelope:
 
 ```ts
 type Envelope<T = unknown> = {
@@ -169,12 +169,12 @@ type Envelope<T = unknown> = {
 };
 ```
 
-Use `sendMessage<TResponse, TPayload>(kind, payload, options?)` from `shared/messaging.ts` — never call `chrome.runtime.sendMessage` directly. The service worker routes to the offscreen document based on `OFFSCREEN_KINDS` in `background/index.ts`; **add new offscreen-bound kinds to that set** or the service worker will throw `Unknown message kind`.
+Use `sendMessage<TResponse, TPayload>(kind, payload, options?)` from `shared/messaging.ts` — never call `chrome.runtime.sendMessage` directly. Service worker routes to offscreen document based on `OFFSCREEN_KINDS` in `background/index.ts`; **add new offscreen-bound kinds to that set** or service worker throws `Unknown message kind`.
 
-**Persistent ports** are used for critical operations that must survive service worker suspension:
-- **Phase 1 persistence** — `src/background/index.ts` calls `persistPhase1()` which opens a named port (`'offscreen-persist'`) to the offscreen document. The offscreen document's `onConnect` listener (in `src/offscreen/index.ts`) receives the `db.phase1.save` message through the port and executes an atomic transaction. This is critical because content extraction can take 2–3 seconds, causing the service worker to suspend; a one-shot message would fail when the port closes.
+**Persistent ports** used for critical operations that must survive service worker suspension:
+- **Phase 1 persistence** — `src/background/index.ts` calls `persistPhase1()` which opens named port (`'offscreen-persist'`) to offscreen document. Offscreen document's `onConnect` listener (in `src/offscreen/index.ts`) receives `db.phase1.save` message through port and executes atomic transaction. Critical because content extraction can take 2–3 seconds, causing service worker to suspend; one-shot message would fail when port closes.
 
-**Streaming events** (job progress, model download) use `chrome.runtime.Port` via the `StreamPort` class in `shared/port.ts`. Connect from a page (panel, options) with `new StreamPort(name)` — the service worker's `chrome.runtime.onConnect` handler manages the other end. To push an event from the service worker to an open port, call `broadcastPort(name, envelope)` exported from `src/background/index.ts`.
+**Streaming events** (job progress, model download) use `chrome.runtime.Port` via `StreamPort` class in `shared/port.ts`. Connect from page (panel, options) with `new StreamPort(name)` — service worker's `chrome.runtime.onConnect` handler manages other end. To push event from service worker to open port, call `broadcastPort(name, envelope)` exported from `src/background/index.ts`.
 
 ## Storage Tiers
 
@@ -221,13 +221,13 @@ CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 ### SQLite Worker Layer
 
-The SQLite database is accessed exclusively through a two-layer stack:
+SQLite database accessed exclusively through two-layer stack:
 
-1. **`offscreen/sqlite-worker.ts`** — a dedicated Web Worker that owns the `OpfsDb` handle. Exposes three operations over `postMessage`: `exec` (no return), `selectObjects` (returns rows), `run` (INSERT/UPDATE, returns last row id). Sends `{type:'ready'}` when init completes and `{type:'error'}` on failure.
-2. **`offscreen/db.ts` → `DatabaseClient`** — promise-based bridge to the worker, correlating requests by UUID. Exposes `exec`, `selectObjects`, `run`, and `transaction()` (wraps `BEGIN/COMMIT/ROLLBACK`).
-3. **`offscreen/db.ts` → `Repository`** — typed operations over `items`, `tags`, and `jobs`. All multi-row writes go through `client.transaction()`.
+1. **`offscreen/sqlite-worker.ts`** — dedicated Web Worker owning `OpfsDb` handle. Exposes three operations over `postMessage`: `exec` (no return), `selectObjects` (returns rows), `run` (INSERT/UPDATE, returns last row id). Sends `{type:'ready'}` when init completes, `{type:'error'}` on failure.
+2. **`offscreen/db.ts` → `DatabaseClient`** — promise-based bridge to worker, correlating requests by UUID. Exposes `exec`, `selectObjects`, `run`, and `transaction()` (wraps `BEGIN/COMMIT/ROLLBACK`).
+3. **`offscreen/db.ts` → `Repository`** — typed operations over `items`, `tags`, `jobs`. All multi-row writes go through `client.transaction()`.
 
-Never bypass this stack. The worker must be the only opener of the OPFS database file.
+Never bypass this stack. Worker must be only opener of OPFS database file.
 
 ## Indexing Pipeline (Two-Phase)
 
@@ -242,7 +242,7 @@ Never bypass this stack. The worker must be the only opener of the OPFS database
 All in offscreen document:
 1. `CLIP.encodeText(query)` → 512-dim vector
 2. **Vector search** (CPU): `dotProduct` all embeddings (O(n·d) ≈ 5–15ms @ 10k items), partial-sort top-50
-   - At ~50k items, CPU dot-product approaches the 150ms p95 budget. Future: GPU compute shader + lazy re-upload (API stays identical).
+   - At ~50k items, CPU dot-product approaches 150ms p95 budget. Future: GPU compute shader + lazy re-upload (API stays identical).
 3. `FlexSearch.search(query, k=50)` (parallel text index)
 4. **RRF fusion:** `score = Σ 1 / (60 + rank)` across both result sets
 5. Apply filters (item_type, date range, tags)
@@ -252,58 +252,58 @@ Side panel debounces at 120ms, cancels prior in-flight request by ID.
 
 ## Offscreen Document Lifecycle
 
-The offscreen document is task-based, not persistent:
-- Created (reason: `WORKERS` + `DOM_PARSER`) by the service worker on first job or query.
-- On wake-up: Open SQLite, load CLIP model from Cache API, bootstrap vector index from `items.embedding` column (materialized as Map in-memory), initialize FlexSearch from OPFS blob.
-- Kept alive while jobs are in flight or search is active.
-- **Torn down after 5 minutes of idle** (no jobs, no queries). CLIP weights stay in Cache API; warm re-init is < 1s.
+Offscreen document is task-based, not persistent:
+- Created (reason: `WORKERS` + `DOM_PARSER`) by service worker on first job or query.
+- On wake-up: open SQLite, load CLIP model from Cache API, bootstrap vector index from `items.embedding` column (materialized as Map in-memory), initialize FlexSearch from OPFS blob.
+- Kept alive while jobs in flight or search active.
+- **Torn down after 5 minutes idle** (no jobs, no queries). CLIP weights stay in Cache API; warm re-init < 1s.
 
-This means any startup code in the offscreen document must be idempotent — it runs on every wake-up. Vector index is rebuilt, never persisted.
+Startup code in offscreen document must be idempotent — runs on every wake-up. Vector index rebuilt, never persisted.
 
 ## Model Upgrade Procedure
 
-When the extension ships a new CLIP model version, the entire corpus must be re-embedded. The state machine (`idle → downloading → reembedding → cutover → done`) lives in `schema_meta` and is resumable across service worker recycles. Key design points:
+When extension ships new CLIP model version, entire corpus must be re-embedded. State machine (`idle → downloading → reembedding → cutover → done`) lives in `schema_meta`, resumable across service worker recycles. Key design:
 
-- A temporary `items.embedding_next BLOB` column holds new vectors until cutover; `items.embedding` serves search throughout.
-- Reembedding uses batch size 32 per WebGPU dispatch and goes through the existing `jobs` queue with `kind = 'reindex'`.
-- Cutover is a single SQLite transaction: copy `embedding_next → embedding`, update `schema_meta`. Vector index is rebuilt from SQLite on next search/wake-up.
-- Old weights are retained in Cache API for 7 days to allow hotfix rollback.
+- Temporary `items.embedding_next BLOB` column holds new vectors until cutover; `items.embedding` serves search throughout.
+- Reembedding uses batch size 32 per WebGPU dispatch, goes through existing `jobs` queue with `kind = 'reindex'`.
+- Cutover = single SQLite transaction: copy `embedding_next → embedding`, update `schema_meta`. Vector index rebuilt from SQLite on next search/wake-up.
+- Old weights retained in Cache API 7 days to allow hotfix rollback.
 - Items not yet re-embedded fall back to FlexSearch-only ranking during migration.
 
-See ARCHITECTURE.md §12 for the full procedure.
+See ARCHITECTURE.md §12 for full procedure.
 
 ## ML Model Details
 
-Reverie uses **`swapniel99/jina-clip-v1`** (custom version) via Transformers.js, producing 512-dim embeddings. The model supports up to **8192 tokens** architecturally; the active limit is set via `constants.ts` (`TEXT_MAX_LENGTH`, default 512) and is intentionally configurable without a model change.
+Reverie uses **`swapniel99/jina-clip-v1`** (custom version) via Transformers.js, producing 512-dim embeddings. Model supports up to **8192 tokens** architecturally; active limit set via `constants.ts` (`TEXT_MAX_LENGTH`, default 512), intentionally configurable without model change.
 
 **Backend selection and quantization:**
-- **WebGPU (primary):** Available if `navigator.gpu` and `gpu.requestAdapter()` succeed. Uses **FP16** for maximum accuracy with reasonable memory footprint. ~30–80ms per text embedding, ~80–150ms per image.
+- **WebGPU (primary):** Available if `navigator.gpu` and `gpu.requestAdapter()` succeed. Uses **FP16** for max accuracy with reasonable memory. ~30–80ms per text embedding, ~80–150ms per image.
 - **WASM fallback:** `resolveBackend()` in `clip.ts` (line 61) falls back to WASM if WebGPU unavailable. Uses **Q4** (4-bit quantization) for memory efficiency.
   - WASM+SIMD+threads: Requires `crossOriginIsolated` and `SharedArrayBuffer`. ~3–5x slower than WebGPU.
   - WASM single-thread: Legacy fallback. ~1–2 embeddings/sec.
 
 Dtype selection in `clip.ts` (line 91): hardcoded via `DEFAULT_QUANTIZATION` per backend choice. Update `constants.ts` to change default.
 
-⚠️ **Image preprocessing is manual.** `AutoProcessor` does not support `JinaCLIPImageProcessor`. Images must be resized (shortest side → 224px), center-cropped to 224×224, normalized with Jina CLIP constants (mean `[0.48145466, 0.4578275, 0.40821073]`, std `[0.26862954, 0.26130258, 0.27577711]`), and passed as a `[1, 3, 224, 224]` float32 `Tensor` directly to `CLIPVisionModelWithProjection`.
+⚠️ **Image preprocessing is manual.** `AutoProcessor` does not support `JinaCLIPImageProcessor`. Images must be resized (shortest side → 224px), center-cropped to 224×224, normalized with Jina CLIP constants (mean `[0.48145466, 0.4578275, 0.40821073]`, std `[0.26862954, 0.26130258, 0.27577711]`), and passed as `[1, 3, 224, 224]` float32 `Tensor` directly to `CLIPVisionModelWithProjection`.
 
 ## Library Docs
 
-**Always use Context7 before writing code that touches:** Transformers.js, `@sqlite.org/sqlite-wasm`, `@crxjs/vite-plugin`, FlexSearch, `@mozilla/readability`, or DOMPurify. APIs in this stack move fast and training data may be stale.
+**Always use Context7 before writing code touching:** Transformers.js, `@sqlite.org/sqlite-wasm`, `@crxjs/vite-plugin`, FlexSearch, `@mozilla/readability`, or DOMPurify. APIs in this stack move fast, training data may be stale.
 
 ## Testing Strategy
 
-**Unit tests** (Vitest) cover isolated units: extraction helpers, database operations, type conversions, and messaging protocol.
+**Unit tests** (Vitest) cover isolated units: extraction helpers, database operations, type conversions, messaging protocol.
 
-**E2E tests** (Playwright) exercise real Chrome extension lifecycle and user workflows. Critical for detecting **timing-sensitive bugs** that unit tests miss:
+**E2E tests** (Playwright) exercise real Chrome extension lifecycle and user workflows. Critical for detecting **timing-sensitive bugs** unit tests miss:
 - Service worker suspension during async operations (e.g., long extractions)
 - Port lifecycle and closure timing
 - Message delivery guarantees across component boundaries
 
-**M3 Testing Note:** When Phase 1 saves were failing with "message port closed before a response was received," unit tests all passed. The root cause was service worker suspension during extraction operations. **The issue only surfaced in e2e tests** because they exercise real async timing and actual Chrome message passing. Unit tests mock these APIs and don't simulate suspension. Always add e2e tests for features that involve service worker coordination or long-running async operations.
+**M3 Testing Note:** When Phase 1 saves failed with "message port closed before a response was received," unit tests all passed. Root cause was service worker suspension during extraction operations. **Issue only surfaced in e2e tests** — they exercise real async timing and actual Chrome message passing. Unit tests mock these APIs, don't simulate suspension. Always add e2e tests for features involving service worker coordination or long-running async operations.
 
 ## Development Order
 
-See `docs/PLAN.md` for the full milestone breakdown. Milestones are ordered by dependency:
+See `docs/PLAN.md` for full milestone breakdown. Milestones ordered by dependency:
 
 | Milestone | Description | Status |
 | :--- | :--- | :--- |
@@ -318,7 +318,7 @@ See `docs/PLAN.md` for the full milestone breakdown. Milestones are ordered by d
 | M8 | Portability + backup | 🔲 Next |
 | M9 | Performance gates + RC | 🔲 |
 
-Each milestone has **Exit criteria** — if they can't be checked off, the milestone isn't done.
+Each milestone has **Exit criteria** — if not checkable, milestone not done.
 
 ## Performance Targets (CI-gated)
 
@@ -330,4 +330,4 @@ Each milestone has **Exit criteria** — if they can't be checked off, the miles
 | Model warm start | 1s |
 | UI frame | 16ms |
 
-Reference device: M1 MacBook Air, Chrome stable, 10k-item corpus. Regressions fail the build.
+Reference device: M1 MacBook Air, Chrome stable, 10k-item corpus. Regressions fail build.
