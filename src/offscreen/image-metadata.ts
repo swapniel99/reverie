@@ -20,11 +20,12 @@ export type ImageVisualMetadata = {
  * Requires CLIP to be loaded (loadClip() must have been called first).
  */
 export async function extractImageVisualMetadata(
-  imageEmbedding: Float32Array
+  imageEmbedding: Float32Array,
+  fusedEmbedding: Float32Array
 ): Promise<ImageVisualMetadata> {
   const [dominant_color, clip_labels] = await Promise.all([
     computeDominantColor(imageEmbedding),
-    computeClipLabels(imageEmbedding),
+    computeClipLabels(fusedEmbedding),
   ])
   return { dominant_color, clip_labels }
 }

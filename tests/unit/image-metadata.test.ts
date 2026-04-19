@@ -12,16 +12,17 @@ import { computeClipLabels, computeDominantColor } from '../../src/offscreen/cli
 
 describe('extractImageVisualMetadata', () => {
   it('returns dominant_color and clip_labels from CLIP', async () => {
-    const embedding = new Float32Array(512).fill(0.1)
+    const imageEmb = new Float32Array(512).fill(0.1)
+    const fusedEmb = new Float32Array(512).fill(0.2)
     vi.mocked(computeDominantColor).mockResolvedValue('blue')
     vi.mocked(computeClipLabels).mockResolvedValue(['nature and landscape'])
 
-    const result = await extractImageVisualMetadata(embedding)
+    const result = await extractImageVisualMetadata(imageEmb, fusedEmb)
 
     expect(result.dominant_color).toBe('blue')
     expect(result.clip_labels).toEqual(['nature and landscape'])
-    expect(computeDominantColor).toHaveBeenCalledWith(embedding)
-    expect(computeClipLabels).toHaveBeenCalledWith(embedding)
+    expect(computeDominantColor).toHaveBeenCalledWith(imageEmb)
+    expect(computeClipLabels).toHaveBeenCalledWith(fusedEmb)
   })
 
   it('runs color and label extraction in parallel', async () => {
@@ -35,8 +36,7 @@ describe('extractImageVisualMetadata', () => {
       return []
     })
 
-    const embedding = new Float32Array(512)
-    await extractImageVisualMetadata(embedding)
+    await extractImageVisualMetadata(new Float32Array(512), new Float32Array(512))
 
     expect(order).toHaveLength(2)
   })

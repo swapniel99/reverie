@@ -116,17 +116,20 @@ export async function executeJob(
     const imageUrl =
       (meta.screenshot_data_url as string | undefined) ?? item.source_url ?? undefined
     try {
-      embedding = imageUrl
-        ? await encodeImage(imageUrl)
-        : await encodeText(prepareEmbeddingText(item))
-
       if (imageUrl) {
+        const [imageEmb, titleEmb] = await Promise.all([
+          encodeImage(imageUrl),
+          encodeText(item.title),
+        ])
+        embedding = fuseEmbeddings(imageEmb, titleEmb)
         try {
-          const visualMeta = await extractImageVisualMetadata(embedding)
+          const visualMeta = await extractImageVisualMetadata(imageEmb, embedding)
           updatedMetadataJson = JSON.stringify({ ...meta, ...visualMeta })
         } catch {
           // Visual metadata is best-effort — don't fail the embed job.
         }
+      } else {
+        embedding = await encodeText(prepareEmbeddingText(item))
       }
     } catch {
       // Image fetch failed — fall back to text embedding
@@ -192,10 +195,10 @@ export async function executeJob(
   const body = freshItem.plain_text ?? ''
 
   if (job.kind === 'embed') {
-    await addVector(freshItem.id, embedding)
+    addVector(freshItem.id, embedding)
     addDocument(freshItem.id, freshItem.title, body, tags)
   } else {
-    await updateVector(freshItem.id, embedding)
+    updateVector(freshItem.id, embedding)
     updateDocument(freshItem.id, freshItem.title, body, tags)
   }
 
