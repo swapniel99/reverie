@@ -14,6 +14,10 @@ export const DEFAULT_QUANTIZATION = 'q4' as const
 // content — no model change required, only a benchmark re-run.
 export const DEFAULT_TEXT_MAX_LENGTH = 512
 
+// Image embedding fusion weight (image vs title). Range (0, 1); title weight = 1 - this.
+// Higher = more visual, lower = more title-semantic.
+export const IMAGE_EMBEDDING_WEIGHT = 0.5
+
 // CLIP Label classification
 export const DEFAULT_CLIP_LABELS_TOP_K = 2
 export const DEFAULT_CLIP_LABELS_THRESHOLD = 0.1

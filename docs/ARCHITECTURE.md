@@ -218,7 +218,7 @@ CLIP is explicitly *not* used for structured field extraction — it produces se
 | **Video** | `title` + video metadata `description` or `og:description` | `title` only |
 | **Product** | `title` + schema.org `description` | `title` only |
 | **Recipe** | `title` + ingredient list from schema.org | `title` + `description` metadata |
-| **Image** | Alt text or filename from metadata | Page title |
+| **Image** | Weighted fusion: `normalize(0.75·imageEmb + 0.25·titleEmb)`. Color extraction uses image-only embedding; label classification uses the fused embedding. `IMAGE_EMBEDDING_WEIGHT` in `constants.ts` controls the ratio. | Text fallback via alt/filename/page title |
 
 The combined text is tokenized with `max_length: TEXT_MAX_LENGTH` (from `constants.ts`), `padding: true`, `truncation: true`. At the default 512-token limit (~2000 characters), full metadata descriptions and substantial excerpts fit without semantic loss; the limit can be raised toward 8192 if benchmarks show a quality gain worth the latency cost.
 

@@ -25,6 +25,7 @@ vi.mock('../../src/offscreen/text-index', () => ({
 
 vi.mock('../../src/offscreen/clip-labels', () => ({
   computeClipLabels: vi.fn().mockResolvedValue(['dummy-label']),
+  computeDominantColor: vi.fn().mockResolvedValue('teal'),
 }))
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -273,11 +274,11 @@ describe('executeJob', () => {
     expect(mockRepo.addItemTag).toHaveBeenCalledWith(10, 'dummy-label')
   })
 
-  it('elevates labels to tags on embed job for images', async () => {
+  it('elevates labels and dominant_color to tags on embed job for images', async () => {
     const item = makeItem({
       id: 12,
       item_type: 'image',
-      metadata_json: JSON.stringify({ dominant_color: 'blue' }),
+      source_url: 'https://example.com/photo.jpg',
     })
     mockRepo.getItem.mockResolvedValue(item)
 
@@ -288,7 +289,27 @@ describe('executeJob', () => {
     )
 
     expect(mockRepo.addItemTag).toHaveBeenCalledWith(12, 'dummy-label')
-    // Color tag 'blue' is no longer expected as dominant_color tagging is disabled
+    expect(mockRepo.addItemTag).toHaveBeenCalledWith(12, 'teal')
+  })
+
+  it('uses weighted fusion of image and title embeddings for image items', async () => {
+    const { encodeImage, encodeText } = await import('../../src/offscreen/clip')
+    const item = makeItem({
+      id: 13,
+      item_type: 'image',
+      title: 'Sunset Photo',
+      source_url: 'https://example.com/sunset.jpg',
+    })
+    mockRepo.getItem.mockResolvedValue(item)
+
+    await executeJob(
+      { id: 1, item_id: 13, kind: 'embed', attempts: 0 },
+      mockRepo as never,
+      mockClient as never
+    )
+
+    expect(encodeImage).toHaveBeenCalledWith('https://example.com/sunset.jpg')
+    expect(encodeText).toHaveBeenCalledWith('Sunset Photo')
   })
 
   it('does NOT elevate labels to tags on reindex job', async () => {

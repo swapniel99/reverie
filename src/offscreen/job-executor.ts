@@ -9,7 +9,7 @@ import { addVector, updateVector, initVectorIndex } from './vector-index'
 import { addDocument, updateDocument, loadTextIndex } from './text-index'
 import { extractImageVisualMetadata } from './image-metadata'
 import { computeClipLabels } from './clip-labels'
-import { DEFAULT_MODEL_VERSION } from '../shared/constants'
+import { DEFAULT_MODEL_VERSION, IMAGE_EMBEDDING_WEIGHT } from '../shared/constants'
 
 export type JobRow = { id: number; item_id: number; kind: JobKind; attempts: number }
 
@@ -25,7 +25,7 @@ export type JobResult = {
 // midpoint in the shared text-image space, reducing visual ambiguity with title signal.
 function fuseEmbeddings(a: Float32Array, b: Float32Array): Float32Array {
   const out = new Float32Array(a.length)
-  for (let i = 0; i < a.length; i++) out[i] = a[i] + b[i]
+  for (let i = 0; i < a.length; i++) out[i] = IMAGE_EMBEDDING_WEIGHT * a[i] + (1 - IMAGE_EMBEDDING_WEIGHT) * b[i]
   let norm = 0
   for (let i = 0; i < out.length; i++) norm += out[i] * out[i]
   norm = Math.sqrt(norm)
