@@ -119,7 +119,7 @@ export function ItemCard({ item, onOpen, onPin, onRetry, onDelete }: Props) {
       {/* Row 4: tags (max 3 shown) */}
       {tags.length > 0 && (
         <div class="flex flex-wrap gap-1">
-          {tags.slice(0, 5).map((tag) => (
+          {tags.slice(0, 3).map((tag) => (
             <span
               key={tag}
               class="rounded-full border border-border px-2 py-0.5 text-xs text-text-secondary"
