@@ -20,7 +20,7 @@ export const IMAGE_EMBEDDING_WEIGHT = 0.7
 
 // CLIP Label classification
 export const DEFAULT_CLIP_LABELS_TOP_K = 2
-export const DEFAULT_CLIP_LABELS_THRESHOLD = 0.20
+export const DEFAULT_CLIP_LABELS_THRESHOLD = 0.2
 export const UI_CLIP_LABELS_DISPLAY_LIMIT = 8
 
 // Keys used to read/write model constants in the schema_meta table.
