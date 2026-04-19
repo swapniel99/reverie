@@ -91,27 +91,27 @@ export async function computeClipLabels(
     scores.push([label, dot])
   }
 
-  // Debug: Show top candidates before filtering
-  const allSorted = [...scores].sort((a, b) => b[1] - a[1])
-  console.log(
-    `[CLIP Labels] Top candidates (pre-threshold):`,
-    allSorted
-      .slice(0, 5)
-      .map(([l, s]) => `${l} (${s.toFixed(3)})`)
-      .join(', ')
-  )
+  // // Debug: Show top candidates before filtering
+  // const allSorted = [...scores].sort((a, b) => b[1] - a[1])
+  // console.log(
+  //   `[CLIP Labels] Top candidates (pre-threshold):`,
+  //   allSorted
+  //     .slice(0, 5)
+  //     .map(([l, s]) => `${l} (${s.toFixed(3)})`)
+  //     .join(', ')
+  // )
 
   const filtered = scores.filter(([, score]) => score >= minScore)
   const top = filtered.sort((a, b) => b[1] - a[1]).slice(0, topK)
 
-  if (top.length > 0) {
-    console.log(
-      `[CLIP Labels] Threshold: ${minScore}. Final labels:`,
-      top.map(([l, s]) => `${l} (${s.toFixed(3)})`).join(', ')
-    )
-  } else {
-    console.log(`[CLIP Labels] Threshold: ${minScore}. No labels passed threshold.`)
-  }
+  // if (top.length > 0) {
+  //   console.log(
+  //     `[CLIP Labels] Threshold: ${minScore}. Final labels:`,
+  //     top.map(([l, s]) => `${l} (${s.toFixed(3)})`).join(', ')
+  //   )
+  // } else {
+  //   console.log(`[CLIP Labels] Threshold: ${minScore}. No labels passed threshold.`)
+  // }
 
   return top.map(([label]) => label)
 }
