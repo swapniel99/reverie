@@ -9,33 +9,53 @@ import { DEFAULT_CLIP_LABELS_TOP_K, DEFAULT_CLIP_LABELS_THRESHOLD } from '../sha
 // ─── Zero-shot label set ──────────────────────────────────────────────────────
 
 export const CLIP_LABELS = [
-  // ── Original labels ───────────────────────────────────────────────────────
+  // ── Environment & Nature ──────────────────────────────────────────────────
   'nature and landscape',
-  'indoor interior',
-  'food and drink',
-  'fashion and clothing',
+  'home and interior',
   'architecture and buildings',
-  'technology and devices',
-  'art and design',
-  'sports and fitness',
-  'people and portraits',
-  'animals and wildlife',
-  'transportation and vehicles',
-  'abstract and pattern',
-  'product and object',
-  'text and document',
   'sky and clouds',
+  'space and astronomy',
+  'maps and geography',
+  'gardening and plants',
+  'travel and landmarks',
+
+  // ── Objects & Technology ──────────────────────────────────────────────────
+  'technology and gadgets',
+  'consumer products and gear',
+  'transportation and vehicles',
   'code and software',
-  // ── Extended labels (high-impact gaps) ───────────────────────────────────
-  'religion and spirituality', // temples, deities, shrines, rituals
-  'charts and infographics', // graphs, data visualizations, diagrams
-  'space and astronomy', // planets, galaxies, stars, nebulae
-  'music and performance', // concerts, instruments, sheet music
-  // ── Extended labels (medium-impact gaps) ─────────────────────────────────
-  'comics and illustration', // comics, anime, cartoons, digital art
-  'medical and health', // anatomy diagrams, x-rays, healthcare imagery
-  'gaming', // video game screenshots, gaming setups
-  'maps and geography', // world maps, city maps, geographic charts
+  'gaming and esports',
+  'cars and automotive',
+
+  // ── People & Culture ──────────────────────────────────────────────────────
+  'people and portraits',
+  'fashion and clothing',
+  'art and design',
+  'music and performance',
+  'movies and television',
+  'sports and fitness',
+  'religion and spirituality',
+  'history and culture',
+  'comics and anime',
+
+  // ── Life & Living ─────────────────────────────────────────────────────────
+  'food and drink',
+  'animals and wildlife',
+  'health and wellness',
+  'parenting and family',
+  'education and learning',
+
+  // ── Information & Work ────────────────────────────────────────────────────
+  'politics and current events',
+  'business and finance',
+  'science and discovery',
+  'data and analytics',
+  'legal and official',
+  'internet culture and social media',
+  'literature and storytelling',
+
+  // ── Visual Styles ─────────────────────────────────────────────────────────
+  'textures and abstract art',
 ] as const
 
 export type ClipLabel = (typeof CLIP_LABELS)[number]
