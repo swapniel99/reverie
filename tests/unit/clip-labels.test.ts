@@ -46,7 +46,7 @@ describe('computeClipLabels', () => {
   it('filters labels by similarity threshold', async () => {
     const labelCount = CLIP_LABELS.length
     vi.mocked(encodeText).mockImplementation(async (text: string) => {
-      const idx = CLIP_LABELS.indexOf(text as any)
+      const idx = CLIP_LABELS.indexOf(text as (typeof CLIP_LABELS)[number])
       const v = new Float32Array(labelCount)
       if (idx >= 0) v[idx] = 1
       return v
@@ -56,7 +56,7 @@ describe('computeClipLabels', () => {
     embedding[10] = 0.5 // Above default threshold (0.35)
     embedding[12] = 0.1 // Below default threshold
 
-    const results = await computeClipLabels(embedding, 3)
+    const results = await computeClipLabels(embedding, 3, 0.35)
 
     expect(results).toHaveLength(1)
     expect(results[0]).toBe(CLIP_LABELS[10])
