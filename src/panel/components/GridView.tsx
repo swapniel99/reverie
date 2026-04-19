@@ -80,7 +80,9 @@ function extractColors(items: GridItem[]): string[] {
     if (!item.metadata_json) continue
     try {
       const meta = JSON.parse(item.metadata_json) as Record<string, unknown>
-      if (typeof meta.dominant_color === 'string') seen.add(meta.dominant_color)
+      if (typeof meta.dominant_color === 'string' && meta.dominant_color !== 'unknown') {
+        seen.add(meta.dominant_color)
+      }
     } catch {
       // ignore
     }
@@ -162,10 +164,10 @@ export function GridView({
   const filteredSearchResults =
     filters.dominantColor || filters.clipLabel
       ? applyFilters(rawSearchResults as GridItem[], {
-        ...filters,
-        item_type: null,
-        datePreset: 'all',
-      })
+          ...filters,
+          item_type: null,
+          datePreset: 'all',
+        })
       : rawSearchResults
   const displayItems: GridItem[] = isSearchMode ? filteredSearchResults : filtered
 

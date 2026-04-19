@@ -4,7 +4,7 @@
 // can be classified against these labels just as images can.
 
 import { encodeText } from './clip'
-import { DEFAULT_CLIP_LABELS_TOP_K } from '../shared/constants'
+import { DEFAULT_CLIP_LABELS_TOP_K, DEFAULT_CLIP_LABELS_THRESHOLD } from '../shared/constants'
 
 // ─── Zero-shot label set ──────────────────────────────────────────────────────
 
@@ -25,6 +25,7 @@ export const CLIP_LABELS = [
   'product and object',
   'text and document',
   'sky and clouds',
+  'code and software',
   // ── Extended labels (high-impact gaps) ───────────────────────────────────
   'religion and spirituality', // temples, deities, shrines, rituals
   'charts and infographics', // graphs, data visualizations, diagrams
@@ -57,7 +58,8 @@ async function ensureLabelEmbeddings(): Promise<void> {
  */
 export async function computeClipLabels(
   embedding: Float32Array,
-  topK = DEFAULT_CLIP_LABELS_TOP_K
+  topK = DEFAULT_CLIP_LABELS_TOP_K,
+  minScore = DEFAULT_CLIP_LABELS_THRESHOLD
 ): Promise<string[]> {
   await ensureLabelEmbeddings()
 
@@ -68,6 +70,24 @@ export async function computeClipLabels(
     scores.push([label, dot])
   }
 
-  scores.sort((a, b) => b[1] - a[1])
-  return scores.slice(0, topK).map(([label]) => label)
+  // Debug: Show top candidates before filtering
+  const allSorted = [...scores].sort((a, b) => b[1] - a[1])
+  console.log(
+    `[CLIP Labels] Top candidates (pre-threshold):`,
+    allSorted.slice(0, 5).map(([l, s]) => `${l} (${s.toFixed(3)})`).join(', ')
+  )
+
+  const filtered = scores.filter(([, score]) => score >= minScore)
+  const top = filtered.sort((a, b) => b[1] - a[1]).slice(0, topK)
+
+  if (top.length > 0) {
+    console.log(
+      `[CLIP Labels] Threshold: ${minScore}. Final labels:`,
+      top.map(([l, s]) => `${l} (${s.toFixed(3)})`).join(', ')
+    )
+  } else {
+    console.log(`[CLIP Labels] Threshold: ${minScore}. No labels passed threshold.`)
+  }
+
+  return top.map(([label]) => label)
 }

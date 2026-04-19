@@ -37,30 +37,41 @@ export function prepareEmbeddingText(item: Item): string {
   switch (item.item_type) {
     case 'article': {
       const desc = str(meta.description) ?? str(meta.og_description)
-      if (desc) return `${item.title}\n\n${desc}`
-      if (item.plain_text) return `${item.title}\n\n${item.plain_text.slice(0, 2000)}`
-      return item.title
+      const domain = item.source_url
+        ? new URL(item.source_url).hostname.replace(/^www\./, '')
+        : undefined
+      const preamble = domain
+        ? `An article about: ${item.title} (on ${domain})`
+        : `An article about: ${item.title}`
+      if (desc) return `${preamble}\n\n${desc}`
+      if (item.plain_text) return `${preamble}\n\n${item.plain_text.slice(0, 2000)}`
+      return preamble
     }
     case 'highlight':
-      return item.plain_text ?? item.title
+      return `A text highlight about: ${item.plain_text ?? item.title}`
     case 'video': {
       const desc = str(meta.description) ?? str(meta.og_description)
-      return desc ? `${item.title}\n\n${desc}` : item.title
+      const preamble = 'A video about: '
+      return desc ? `${preamble}${item.title}\n\n${desc}` : `${preamble}${item.title}`
     }
     case 'product': {
+      const brand = str(meta.brand)
       const desc = str(meta.description)
-      return desc ? `${item.title}\n\n${desc}` : item.title
+      const productTitle = brand ? `${brand} ${item.title}` : item.title
+      return desc ? `Product: ${productTitle}\n\n${desc}` : `Product: ${productTitle}`
     }
     case 'recipe': {
       const ingredients = meta.ingredients
+      const preamble = `A cooking recipe for ${item.title}.`
       if (Array.isArray(ingredients))
-        return `${item.title}\n\n${(ingredients as string[]).join(', ')}`
+        return `${preamble} Ingredients include: ${(ingredients as string[]).join(', ')}`
       const desc = str(meta.description)
-      return desc ? `${item.title}\n\n${desc}` : item.title
+      return desc ? `${preamble} ${desc}` : preamble
     }
     case 'image': {
       const altText = str(meta.alt) ?? str(meta.filename)
-      return altText ?? str(meta.source_page_title) ?? item.title
+      const subject = altText ?? str(meta.source_page_title) ?? item.title
+      return `A photo of: ${subject}`
     }
     default:
       return item.title
@@ -142,27 +153,44 @@ export async function executeJob(
     await repo.completeJob(job.id)
   })
 
-  // In-memory index mutations after the durable SQLite commit
-  const tags: string[] = item.tags_json ? (JSON.parse(item.tags_json) as string[]) : []
-  const body = item.plain_text ?? ''
+  // 3. Elevate CLIP labels and Colors to real tags (Initial Save only)
+  // This allows the user to see, edit, and remove them like any other tag.
+  if (job.kind === 'embed') {
+    const finalMeta = updatedMetadataJson ? JSON.parse(updatedMetadataJson) : {}
+    const clipLabels: string[] = finalMeta.clip_labels ?? []
 
-  // Merge CLIP-generated visual labels into the keyword index so that images are
-  // searchable by their auto-detected category (e.g. "nature", "architecture").
-  // clip_labels are only present on image items that had a resolvable imageUrl.
-  const clipLabels: string[] = updatedMetadataJson
-    ? (((JSON.parse(updatedMetadataJson) as Record<string, unknown>).clip_labels as
-        | string[]
-        | undefined) ?? [])
-    : []
-  const indexTags = clipLabels.length > 0 ? [...tags, ...clipLabels] : tags
+    // TODO: Restore dominant_color tag once sampling logic is fixed (currently disabled)
+    const tagsToAdd = [...clipLabels]
 
-  if (job.kind === 'reindex') {
-    updateVector(job.item_id, embedding)
-    updateDocument(job.item_id, item.title, body, indexTags)
-  } else {
-    addVector(job.item_id, embedding)
-    addDocument(job.item_id, item.title, body, indexTags)
+    for (const label of tagsToAdd) {
+      try {
+        await repo.addItemTag(job.item_id, label)
+      } catch (err) {
+        console.error(`[JobExecutor] Failed to add auto-tag "${label}":`, err)
+      }
+    }
   }
 
-  return { itemId: job.item_id, item_type: item.item_type, title: item.title, status: 'indexed' }
+  // In-memory index mutations after the durable SQLite commit.
+  // We re-fetch the item to get the final tags_json (in case labels were added above).
+  const freshItem = await repo.getItem(job.item_id)
+  if (!freshItem) throw new Error(`[JobExecutor] Item ${job.item_id} lost during processing`)
+
+  const tags: string[] = freshItem.tags_json ? (JSON.parse(freshItem.tags_json) as string[]) : []
+  const body = freshItem.plain_text ?? ''
+
+  if (job.kind === 'embed') {
+    await addVector(freshItem.id, embedding)
+    addDocument(freshItem.id, freshItem.title, body, tags)
+  } else {
+    await updateVector(freshItem.id, embedding)
+    updateDocument(freshItem.id, freshItem.title, body, tags)
+  }
+
+  return {
+    itemId: freshItem.id,
+    item_type: freshItem.item_type,
+    title: freshItem.title,
+    status: 'indexed',
+  }
 }

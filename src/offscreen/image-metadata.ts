@@ -6,7 +6,7 @@
 //
 // Results are merged into items.metadata_json before the SQLite commit.
 
-import { RawImage } from '@huggingface/transformers'
+// import { RawImage } from '@huggingface/transformers'
 import { computeClipLabels } from './clip-labels'
 
 // ─── Public API ───────────────────────────────────────────────────────────────
@@ -21,11 +21,12 @@ export type ImageVisualMetadata = {
  * Requires CLIP to be loaded (loadClip() must have been called first).
  */
 export async function extractImageVisualMetadata(
-  imageUrl: string,
+  _imageUrl: string,
   imageEmbedding: Float32Array
 ): Promise<ImageVisualMetadata> {
   const [dominant_color, clip_labels] = await Promise.all([
-    extractDominantColor(imageUrl),
+    // TODO: Fix dominant color sampling logic (currently disabled due to inaccuracy)
+    Promise.resolve('unknown'),
     computeClipLabels(imageEmbedding),
   ])
   return { dominant_color, clip_labels }
@@ -33,24 +34,30 @@ export async function extractImageVisualMetadata(
 
 // ─── Dominant color ───────────────────────────────────────────────────────────
 
-async function extractDominantColor(imageUrl: string): Promise<string> {
+/*
+async function _extractDominantColor(imageUrl: string): Promise<string> {
   try {
     const image = await RawImage.read(imageUrl)
     // Resize to tiny thumbnail — fast color sampling, no need for full resolution.
     const small = await image.resize(32, 32)
+// ... (rest of the commented code)
+*/
+
+// TODO: Fix and uncomment the sampling logic below when ready
+/*
+async function _extractDominantColor(imageUrl: string): Promise<string> {
+  try {
+    const image = await RawImage.read(imageUrl)
+    const small = await image.resize(32, 32)
     const rgb = small.rgb()
     const { data, width, height } = rgb
 
-    // Sample center 50% of pixels to avoid background edges.
     const x0 = Math.floor(width * 0.25)
     const x1 = Math.floor(width * 0.75)
     const y0 = Math.floor(height * 0.25)
     const y1 = Math.floor(height * 0.75)
 
-    let rSum = 0,
-      gSum = 0,
-      bSum = 0,
-      count = 0
+    let rSum = 0, gSum = 0, bSum = 0, count = 0
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
         const i = (y * width + x) * 3
@@ -72,7 +79,7 @@ async function extractDominantColor(imageUrl: string): Promise<string> {
   }
 }
 
-export function rgbToColorBucket(r: number, g: number, b: number): string {
+function rgbToColorBucket(r: number, g: number, b: number): string {
   const max = Math.max(r, g, b)
   const min = Math.min(r, g, b)
   const l = (max + min) / 2
@@ -102,3 +109,4 @@ export function rgbToColorBucket(r: number, g: number, b: number): string {
   if (hDeg < 345) return 'purple'
   return 'red'
 }
+*/

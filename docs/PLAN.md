@@ -134,7 +134,8 @@ Goal: hybrid ranked search with filters, under the performance budget.
 
 - [x] Query path in the offscreen document: CLIP text encode → Vector search k=50 + FlexSearch k=50 → pre-fusion filter by `item_type`, date range, tags → RRF (k=60) → fetch rows by id. ([ARCHITECTURE.md §6](ARCHITECTURE.md#6-search-architecture))
 - [x] Side panel: 120 ms debounce, cancellation via request id, streaming result replacement.
-- [x] Visual filters from `metadata_json`: dominant color HSL buckets, zero-shot scene/object labels from a fixed label set, computed at Phase 2 time.
+- [x] Visual filters from `metadata_json`: zero-shot scene/object labels from a fixed label set, computed at Phase 2 time.
+- [ ] TODO: Restore dominant color HSL buckets once sampling logic is fixed (currently disabled due to inaccuracy).
 - [x] Benchmark fixture: 10k synthetic items (mixture of articles, images, highlights). Vitest bench asserts p95 search < 150 ms on the reference runner.
 
 **Exit criteria:** searching "blue living room inspiration" returns plausible image hits; keyword-only queries hit the lexical path; filter toggles are instant; benchmark is green in CI.

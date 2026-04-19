@@ -32,13 +32,33 @@ describe('computeClipLabels', () => {
     expect(results[2]).toBe(CLIP_LABELS[6])
   })
 
-  it('handles empty/zero embeddings gracefully', async () => {
+  it('handles empty/zero embeddings gracefully when threshold is 0', async () => {
     vi.mocked(encodeText).mockResolvedValue(new Float32Array(CLIP_LABELS.length).fill(0))
     const embedding = new Float32Array(CLIP_LABELS.length).fill(0)
-    
-    const results = await computeClipLabels(embedding, 3)
+
+    // Pass minScore = 0 to override default threshold for this test
+    const results = await computeClipLabels(embedding, 3, 0)
     expect(results).toHaveLength(3)
-    // Should still return 3 labels (likely the first 3 if scores are all 0)
+    // Should return the first 3 labels (if scores are all 0)
     expect(results[0]).toBe(CLIP_LABELS[0])
+  })
+
+  it('filters labels by similarity threshold', async () => {
+    const labelCount = CLIP_LABELS.length
+    vi.mocked(encodeText).mockImplementation(async (text: string) => {
+      const idx = CLIP_LABELS.indexOf(text as any)
+      const v = new Float32Array(labelCount)
+      if (idx >= 0) v[idx] = 1
+      return v
+    })
+
+    const embedding = new Float32Array(labelCount)
+    embedding[10] = 0.5 // Above default threshold (0.35)
+    embedding[12] = 0.1 // Below default threshold
+
+    const results = await computeClipLabels(embedding, 3)
+
+    expect(results).toHaveLength(1)
+    expect(results[0]).toBe(CLIP_LABELS[10])
   })
 })
