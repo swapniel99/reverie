@@ -9,7 +9,7 @@ import { addVector, updateVector, initVectorIndex } from './vector-index'
 import { addDocument, updateDocument, loadTextIndex } from './text-index'
 import { extractImageVisualMetadata } from './image-metadata'
 import { computeClipLabels } from './clip-labels'
-import { DEFAULT_MODEL_VERSION } from '../shared/constants'
+import { DEFAULT_MODEL_VERSION, IMAGE_EMBEDDING_WEIGHT } from '../shared/constants'
 
 export type JobRow = { id: number; item_id: number; kind: JobKind; attempts: number }
 
@@ -18,6 +18,20 @@ export type JobResult = {
   item_type: string
   title: string
   status: 'indexed'
+}
+
+// Fuse image and title embeddings for classification (not stored — search uses image-only).
+// Both CLIP embeddings are unit-normalized; averaging + renormalizing yields a valid
+// midpoint in the shared text-image space, reducing visual ambiguity with title signal.
+function fuseEmbeddings(a: Float32Array, b: Float32Array): Float32Array {
+  const out = new Float32Array(a.length)
+  for (let i = 0; i < a.length; i++)
+    out[i] = IMAGE_EMBEDDING_WEIGHT * a[i] + (1 - IMAGE_EMBEDDING_WEIGHT) * b[i]
+  let norm = 0
+  for (let i = 0; i < out.length; i++) norm += out[i] * out[i]
+  norm = Math.sqrt(norm)
+  if (norm > 0) for (let i = 0; i < out.length; i++) out[i] /= norm
+  return out
 }
 
 let textIndexLoaded = false
@@ -103,17 +117,20 @@ export async function executeJob(
     const imageUrl =
       (meta.screenshot_data_url as string | undefined) ?? item.source_url ?? undefined
     try {
-      embedding = imageUrl
-        ? await encodeImage(imageUrl)
-        : await encodeText(prepareEmbeddingText(item))
-
       if (imageUrl) {
+        const [imageEmb, titleEmb] = await Promise.all([
+          encodeImage(imageUrl),
+          encodeText(item.title),
+        ])
+        embedding = fuseEmbeddings(imageEmb, titleEmb)
         try {
-          const visualMeta = await extractImageVisualMetadata(imageUrl, embedding)
+          const visualMeta = await extractImageVisualMetadata(imageEmb, embedding)
           updatedMetadataJson = JSON.stringify({ ...meta, ...visualMeta })
         } catch {
           // Visual metadata is best-effort — don't fail the embed job.
         }
+      } else {
+        embedding = await encodeText(prepareEmbeddingText(item))
       }
     } catch {
       // Image fetch failed — fall back to text embedding
@@ -158,9 +175,8 @@ export async function executeJob(
   if (job.kind === 'embed') {
     const finalMeta = updatedMetadataJson ? JSON.parse(updatedMetadataJson) : {}
     const clipLabels: string[] = finalMeta.clip_labels ?? []
-
-    // TODO: Restore dominant_color tag once sampling logic is fixed (currently disabled)
-    const tagsToAdd = [...clipLabels]
+    const dominantColor: string | undefined = finalMeta.dominant_color
+    const tagsToAdd = dominantColor ? [...clipLabels, dominantColor] : [...clipLabels]
 
     for (const label of tagsToAdd) {
       try {
@@ -180,10 +196,10 @@ export async function executeJob(
   const body = freshItem.plain_text ?? ''
 
   if (job.kind === 'embed') {
-    await addVector(freshItem.id, embedding)
+    addVector(freshItem.id, embedding)
     addDocument(freshItem.id, freshItem.title, body, tags)
   } else {
-    await updateVector(freshItem.id, embedding)
+    updateVector(freshItem.id, embedding)
     updateDocument(freshItem.id, freshItem.title, body, tags)
   }
 

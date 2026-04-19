@@ -171,7 +171,7 @@ The durable two-phase pipeline is the load-bearing correctness guarantee: **no u
 
 Reverie uses **`swapniel99/jina-clip-v1`** (custom version) via Transformers.js, giving a shared 512-dim text/image embedding space. The model supports up to **8192 tokens** architecturally; the active limit is controlled by `TEXT_MAX_LENGTH` in `constants.ts` (default: 512, configurable without a model change). Weights are fetched once from Hugging Face and cached via the Cache API.
 
-**Quantization & Backend Strategy:** 
+**Quantization & Backend Strategy:**
 - **WebGPU (primary):** FP16 for maximum accuracy with reasonable memory footprint (~30–80ms per text embed, ~80–150ms per image)
 - **WASM fallback:** Q4 (4-bit) for memory efficiency (~3–5x slower than WebGPU, legacy single-thread fallback ~1–2 embeddings/sec)
 
@@ -218,7 +218,7 @@ CLIP is explicitly *not* used for structured field extraction — it produces se
 | **Video** | `title` + video metadata `description` or `og:description` | `title` only |
 | **Product** | `title` + schema.org `description` | `title` only |
 | **Recipe** | `title` + ingredient list from schema.org | `title` + `description` metadata |
-| **Image** | Alt text or filename from metadata | Page title |
+| **Image** | Weighted fusion: `normalize(w·imageEmb + (1-w)·titleEmb)`. Color extraction uses image-only embedding; label classification uses the fused embedding. `IMAGE_EMBEDDING_WEIGHT` in `constants.ts` controls the ratio. | Text fallback via alt/filename/page title |
 
 The combined text is tokenized with `max_length: TEXT_MAX_LENGTH` (from `constants.ts`), `padding: true`, `truncation: true`. At the default 512-token limit (~2000 characters), full metadata descriptions and substantial excerpts fit without semantic loss; the limit can be raised toward 8192 if benchmarks show a quality gain worth the latency cost.
 
