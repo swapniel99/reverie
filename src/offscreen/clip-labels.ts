@@ -63,7 +63,7 @@ export const MEDIA_FORMAT_LABELS = [
   'meme or internet culture',
   'illustration and drawing',
   'diagram and chart',
-  'photograph',
+  'portrait or photograph',
   'poster or flyer',
   'book cover',
   'textures and abstract art',
