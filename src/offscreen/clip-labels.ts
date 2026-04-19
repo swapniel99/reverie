@@ -61,8 +61,42 @@ export const CLIP_LABELS = [
 
 export type ClipLabel = (typeof CLIP_LABELS)[number]
 
+// ─── Dominant color label set ─────────────────────────────────────────────────
+
+export const COLOR_LABELS = [
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'teal',
+  'blue',
+  'indigo',
+  'purple',
+  'brown',
+  'pink',
+  'black',
+  'white',
+  'gray',
+] as const
+
+export type ColorLabel = (typeof COLOR_LABELS)[number]
+
+// CLIP prompt template for color classification.
+const colorPrompt = (color: string) => `a photo with ${color} as the dominant color`
+
+// ─── Embedding caches ─────────────────────────────────────────────────────────
+
 // Cache label embeddings across jobs (computed once per offscreen wake-up).
 const labelEmbeddings = new Map<string, Float32Array>()
+const colorEmbeddings = new Map<string, Float32Array>()
+
+async function ensureColorEmbeddings(): Promise<void> {
+  for (const color of COLOR_LABELS) {
+    if (!colorEmbeddings.has(color)) {
+      colorEmbeddings.set(color, await encodeText(colorPrompt(color)))
+    }
+  }
+}
 
 async function ensureLabelEmbeddings(): Promise<void> {
   for (const label of CLIP_LABELS) {
@@ -114,4 +148,24 @@ export async function computeClipLabels(
   // }
 
   return top.map(([label]) => label)
+}
+
+/**
+ * Return the dominant color bucket for a given embedding (image or text).
+ * Always returns a value — no threshold, just argmax over COLOR_LABELS.
+ */
+export async function computeDominantColor(embedding: Float32Array): Promise<ColorLabel> {
+  await ensureColorEmbeddings()
+
+  let bestColor: ColorLabel = 'gray'
+  let bestScore = -Infinity
+  for (const [color, vec] of colorEmbeddings) {
+    let dot = 0
+    for (let i = 0; i < embedding.length; i++) dot += embedding[i] * vec[i]
+    if (dot > bestScore) {
+      bestScore = dot
+      bestColor = color as ColorLabel
+    }
+  }
+  return bestColor
 }

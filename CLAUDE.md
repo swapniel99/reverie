@@ -92,8 +92,6 @@ To experiment with a new theme: change the CSS var values in `src/shared/tokens.
 
 ## Source Structure
 
-M0 stubs exist for all directories; implementation fills in per milestone.
-
 ```
 src/
   background/        # Service worker — event routing, job queue orchestration, MV3 wake-up recovery,
@@ -103,6 +101,13 @@ src/
     db.ts            # DatabaseClient (Worker bridge) + Repository (typed data access)
     sqlite-worker.ts # Dedicated Web Worker — runs SQLite Wasm via OPFS sync access handles
     thumbnail-store.ts  # IndexedDB helper for image/video thumbnail blobs
+    clip.ts          # Transformers.js CLIP wrapper — backend selection (WebGPU/WASM), encodeText/encodeImage
+    clip-labels.ts   # Extracts human-readable CLIP labels from image embeddings
+    vector-index.ts  # Flat brute-force cosine index (addVector/updateVector/searchVectors); rebuilt from SQLite on wake-up
+    text-index.ts    # FlexSearch wrapper — addDocument/removeDocument/searchDocuments; serialized to OPFS
+    search.ts        # Hybrid search pipeline: CLIP encode → vector k=50 + text k=50 → pre-fusion filter → RRF → fetch rows
+    image-metadata.ts # Extracts dominant colors and other visual metadata from images
+    job-executor.ts  # Executes embed/reindex jobs from the jobs queue
   content/
     index.ts         # Content script — Readability extraction, DOMPurify, schema.org/OpenGraph parsing,
                      #   type detection, selection capture. Exports ExtractionResult (discriminated union)
@@ -115,6 +120,7 @@ src/
       DetailView.tsx # Full item detail — metadata, tags, pin, open-in-focus, inline title edit (all item types)
       FocusMode.tsx  # Distraction-free reading/editing of plain_text with save
       TagEditor.tsx  # Inline tag add/remove used by DetailView
+      ThemeToggle.tsx # Light/dark mode toggle button
       DebugPanel.tsx # Dev-only clear-all + raw DB dump (hidden in production builds)
   options/           # Options page — onboarding, model download, backup/restore, storage controls
   shared/

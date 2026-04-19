@@ -108,8 +108,8 @@ export type ImageMetadata = MetadataCommon & {
   /** MIME type from Content-Type or file extension heuristic */
   mime_type?: string
   // ── Phase 2 fields (written by embedder in M5/M6, absent until then) ────────
-  /** Top 3 dominant colors as HSL bucket strings, e.g. ["hsl(210,60%,40%)"] */
-  dominant_colors?: string[]
+  /** Dominant color bucket name, e.g. "blue", "red" (set by CLIP zero-shot at Phase 2) */
+  dominant_color?: string
 }
 
 export type HighlightMetadata = MetadataCommon & {

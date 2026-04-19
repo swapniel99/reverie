@@ -20,6 +20,19 @@ export type JobResult = {
   status: 'indexed'
 }
 
+// Fuse image and title embeddings for classification (not stored — search uses image-only).
+// Both CLIP embeddings are unit-normalized; averaging + renormalizing yields a valid
+// midpoint in the shared text-image space, reducing visual ambiguity with title signal.
+function fuseEmbeddings(a: Float32Array, b: Float32Array): Float32Array {
+  const out = new Float32Array(a.length)
+  for (let i = 0; i < a.length; i++) out[i] = a[i] + b[i]
+  let norm = 0
+  for (let i = 0; i < out.length; i++) norm += out[i] * out[i]
+  norm = Math.sqrt(norm)
+  if (norm > 0) for (let i = 0; i < out.length; i++) out[i] /= norm
+  return out
+}
+
 let textIndexLoaded = false
 
 async function ensureTextIndex(): Promise<void> {
@@ -109,7 +122,7 @@ export async function executeJob(
 
       if (imageUrl) {
         try {
-          const visualMeta = await extractImageVisualMetadata(imageUrl, embedding)
+          const visualMeta = await extractImageVisualMetadata(embedding)
           updatedMetadataJson = JSON.stringify({ ...meta, ...visualMeta })
         } catch {
           // Visual metadata is best-effort — don't fail the embed job.
@@ -158,9 +171,8 @@ export async function executeJob(
   if (job.kind === 'embed') {
     const finalMeta = updatedMetadataJson ? JSON.parse(updatedMetadataJson) : {}
     const clipLabels: string[] = finalMeta.clip_labels ?? []
-
-    // TODO: Restore dominant_color tag once sampling logic is fixed (currently disabled)
-    const tagsToAdd = [...clipLabels]
+    const dominantColor: string | undefined = finalMeta.dominant_color
+    const tagsToAdd = dominantColor ? [...clipLabels, dominantColor] : [...clipLabels]
 
     for (const label of tagsToAdd) {
       try {
