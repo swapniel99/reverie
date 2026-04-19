@@ -250,7 +250,9 @@ export function GridView({
 
       {/* Visual filters — color and label chips from metadata_json (images only) */}
       {(() => {
-        const sourceItems = isSearchMode ? (searchResults ?? []) : items
+        const sourceItems = isSearchMode
+          ? (searchResults ?? [])
+          : applyFilters(items, { ...filters, dominantColor: null, clipLabel: null })
         const colors = extractColors(sourceItems)
         const labels = extractLabels(sourceItems)
         if (colors.length === 0 && labels.length === 0) return null
@@ -265,7 +267,7 @@ export function GridView({
                     onFiltersChange({ ...filters, dominantColor: active ? null : color })
                   }
                   class={[
-                    'shrink-0 rounded-full px-2.5 py-0.5 text-xs border transition-colors duration-fast ease-smooth capitalize',
+                    'shrink-0 rounded-full px-2.5 py-0.5 text-xs border transition-colors duration-fast ease-smooth',
                     active
                       ? 'bg-accent-subtle text-accent border-accent'
                       : 'border-border text-text-secondary hover:border-border-strong',
@@ -282,7 +284,7 @@ export function GridView({
                   key={label}
                   onClick={() => onFiltersChange({ ...filters, clipLabel: active ? null : label })}
                   class={[
-                    'shrink-0 rounded-full px-2.5 py-0.5 text-xs border transition-colors duration-fast ease-smooth capitalize',
+                    'shrink-0 rounded-full px-2.5 py-0.5 text-xs border transition-colors duration-fast ease-smooth',
                     active
                       ? 'bg-accent-subtle text-accent border-accent'
                       : 'border-border text-text-secondary hover:border-border-strong',
