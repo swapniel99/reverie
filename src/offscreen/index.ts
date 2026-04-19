@@ -203,6 +203,13 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
       return { id: message.id, kind: 'db.items.clear.response', payload: null }
     }
 
+    case 'db.items.delete': {
+      await dbReady
+      const { id: itemId } = message.payload as { id: number }
+      await repo.deleteItem(itemId)
+      return { id: message.id, kind: 'db.items.delete.response', payload: null }
+    }
+
     // ── M4 — Grid, pin, tags, focus ─────────────────────────────────────────
 
     case 'db.items.list': {

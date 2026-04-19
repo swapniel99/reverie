@@ -45,9 +45,10 @@ type Props = {
   onOpen: () => void
   onPin: () => void
   onRetry?: () => void
+  onDelete: () => void
 }
 
-export function ItemCard({ item, onOpen, onPin, onRetry }: Props) {
+export function ItemCard({ item, onOpen, onPin, onRetry, onDelete }: Props) {
   const tags = parseTags(item.tags_json)
   const host = domain(item.source_url)
   const pinned = item.pinned === 1
@@ -92,6 +93,16 @@ export function ItemCard({ item, onOpen, onPin, onRetry }: Props) {
             class="rounded p-0.5 text-text-tertiary hover:text-accent transition-colors duration-fast ease-smooth"
           >
             {pinned ? '📌' : '🔲'}
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              onDelete()
+            }}
+            title="Delete"
+            class="rounded p-0.5 text-text-tertiary hover:text-error transition-colors duration-fast ease-smooth"
+          >
+            ✕
           </button>
         </div>
       </div>

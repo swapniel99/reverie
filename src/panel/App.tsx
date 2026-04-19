@@ -169,6 +169,16 @@ export function App() {
     setItems((prev) => prev.map((i) => (i.id === itemId ? { ...i, title: newTitle } : i)))
   }
 
+  async function handleDelete(itemId: number) {
+    try {
+      await sendMessage('db.items.delete', { id: itemId })
+      setItems((prev) => prev.filter((i) => i.id !== itemId))
+      setPinnedItems((prev) => prev.filter((i) => i.id !== itemId))
+    } catch (err) {
+      console.error('[Panel] Delete failed:', err)
+    }
+  }
+
   // Called by ItemCard retry button on failed items
   async function handleRetry(itemId: number) {
     try {
@@ -295,6 +305,7 @@ export function App() {
             onOpenDetail={goToDetail}
             onPin={handlePin}
             onRetry={handleRetry}
+            onDelete={handleDelete}
           />
         )}
         {view.kind === 'detail' && (

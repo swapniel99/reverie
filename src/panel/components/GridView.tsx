@@ -114,16 +114,38 @@ function extractLabels(items: GridItem[]): string[] {
 
 // ─── Pinned strip ─────────────────────────────────────────────────────────────
 
-function PinnedCard({ item, onClick }: { item: GridItem; onClick: () => void }) {
+function PinnedCard({
+  item,
+  onClick,
+  onUnpin,
+}: {
+  item: GridItem
+  onClick: () => void
+  onUnpin: () => void
+}) {
   return (
-    <button
-      onClick={onClick}
+    <div
       class="shrink-0 w-24 rounded-lg border border-border bg-surface p-2 text-left
-             hover:border-accent transition-colors duration-fast ease-smooth"
+             hover:border-accent transition-colors duration-fast ease-smooth relative group"
     >
-      <p class="text-xs text-text-tertiary mb-0.5 capitalize">{item.item_type}</p>
-      <p class="text-xs font-medium text-text-primary line-clamp-2 leading-snug">{item.title}</p>
-    </button>
+      <button
+        onClick={(e) => {
+          e.stopPropagation()
+          onUnpin()
+        }}
+        title="Unpin"
+        class="absolute top-1 right-1 opacity-0 group-hover:opacity-100 rounded p-0.5
+               text-text-tertiary hover:text-error transition-all duration-fast ease-smooth text-xs"
+      >
+        ✕
+      </button>
+      <button onClick={onClick} class="w-full text-left">
+        <p class="text-xs text-text-tertiary mb-0.5 capitalize">{item.item_type}</p>
+        <p class="text-xs font-medium text-text-primary line-clamp-2 leading-snug pr-3">
+          {item.title}
+        </p>
+      </button>
+    </div>
   )
 }
 
@@ -142,6 +164,7 @@ type Props = {
   onOpenDetail: (id: number) => void
   onPin: (id: number, currentlyPinned: boolean) => void
   onRetry: (id: number) => void
+  onDelete: (id: number) => void
 }
 
 export function GridView({
@@ -157,6 +180,7 @@ export function GridView({
   onOpenDetail,
   onPin,
   onRetry,
+  onDelete,
 }: Props) {
   const isSearchMode = searchQuery.trim().length > 0
   const filtered = isSearchMode ? [] : applyFilters(items, filters)
@@ -287,7 +311,12 @@ export function GridView({
             </p>
             <div class="flex gap-2 overflow-x-auto pb-1">
               {pinnedItems.map((item) => (
-                <PinnedCard key={item.id} item={item} onClick={() => onOpenDetail(item.id)} />
+                <PinnedCard
+                  key={item.id}
+                  item={item}
+                  onClick={() => onOpenDetail(item.id)}
+                  onUnpin={() => onPin(item.id, true)}
+                />
               ))}
             </div>
           </section>
@@ -326,6 +355,7 @@ export function GridView({
                 onOpen={() => onOpenDetail(item.id)}
                 onPin={() => onPin(item.id, item.pinned === 1)}
                 onRetry={() => onRetry(item.id)}
+                onDelete={() => onDelete(item.id)}
               />
             ))}
           </ul>

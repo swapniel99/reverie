@@ -374,6 +374,10 @@ export class Repository {
     })
   }
 
+  async deleteItem(id: number): Promise<void> {
+    await this.client.exec('DELETE FROM items WHERE id = ?', [id])
+  }
+
   // ── M4 — Grid, pin, tags, focus ───────────────────────────────────────────
 
   /**

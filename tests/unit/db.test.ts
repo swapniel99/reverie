@@ -401,6 +401,22 @@ describe('Repository.clearAll', () => {
   })
 })
 
+// ─── Repository.deleteItem ───────────────────────────────────────────────────
+
+describe('Repository.deleteItem', () => {
+  it('executes DELETE FROM items WHERE id = ? with the correct id', async () => {
+    const client = makeClient()
+    const repo = new Repository(client)
+
+    await repo.deleteItem(42)
+
+    const sql = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    const bind = (client.exec as ReturnType<typeof vi.fn>).mock.calls[0][1] as unknown[]
+    expect(sql).toMatch(/DELETE FROM items WHERE id = \?/i)
+    expect(bind[0]).toBe(42)
+  })
+})
+
 // ─── Repository.listItems ────────────────────────────────────────────────────
 
 describe('Repository.listItems', () => {

@@ -486,6 +486,7 @@ const OFFSCREEN_KINDS = new Set([
   'db.jobs.complete',
   'db.jobs.fail',
   'db.items.clear',
+  'db.items.delete',
   // M4 — grid, pin, tags, focus
   'db.items.list',
   'db.items.listPinned',
