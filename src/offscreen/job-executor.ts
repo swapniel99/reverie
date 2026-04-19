@@ -25,7 +25,8 @@ export type JobResult = {
 // midpoint in the shared text-image space, reducing visual ambiguity with title signal.
 function fuseEmbeddings(a: Float32Array, b: Float32Array): Float32Array {
   const out = new Float32Array(a.length)
-  for (let i = 0; i < a.length; i++) out[i] = IMAGE_EMBEDDING_WEIGHT * a[i] + (1 - IMAGE_EMBEDDING_WEIGHT) * b[i]
+  for (let i = 0; i < a.length; i++)
+    out[i] = IMAGE_EMBEDDING_WEIGHT * a[i] + (1 - IMAGE_EMBEDDING_WEIGHT) * b[i]
   let norm = 0
   for (let i = 0; i < out.length; i++) norm += out[i] * out[i]
   norm = Math.sqrt(norm)
