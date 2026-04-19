@@ -70,6 +70,10 @@ async function init(): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db = new (sqlite3 as any).oo1.OpfsDb('/reverie/reverie.db') as OO1DB
 
+  // SQLite does not enforce foreign keys by default — must be enabled per-connection.
+  // Without this, ON DELETE CASCADE on item_tags.item_id never fires.
+  db.exec('PRAGMA foreign_keys = ON')
+
   runMigrations({
     exec: (sql) => (db as OO1DB).exec(sql),
     selectObjects: (sql, bind) => (db as OO1DB).selectObjects(sql, bind),

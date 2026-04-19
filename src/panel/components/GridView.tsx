@@ -125,7 +125,7 @@ function PinnedCard({
 }) {
   return (
     <div
-      class="shrink-0 w-24 rounded-lg border border-border bg-surface p-2 text-left
+      class="shrink-0 w-32 rounded-lg border border-border bg-surface p-2 text-left
              hover:border-accent transition-colors duration-fast ease-smooth relative group"
     >
       <button
@@ -135,13 +135,13 @@ function PinnedCard({
         }}
         title="Unpin"
         class="absolute top-1 right-1 opacity-0 group-hover:opacity-100 rounded p-0.5
-               text-text-tertiary hover:text-error transition-all duration-fast ease-smooth text-xs"
+               text-text-tertiary hover:text-error transition-all duration-fast ease-smooth leading-none"
       >
         ✕
       </button>
       <button onClick={onClick} class="w-full text-left">
-        <p class="text-xs text-text-tertiary mb-0.5 capitalize">{item.item_type}</p>
-        <p class="text-xs font-medium text-text-primary line-clamp-2 leading-snug pr-3">
+        <p class="text-[10px] text-text-tertiary mb-0.5 capitalize">{item.item_type}</p>
+        <p class="text-xs font-medium text-text-primary line-clamp-3 leading-snug pr-3">
           {item.title}
         </p>
       </button>
@@ -210,30 +210,25 @@ export function GridView({
         />
       </div>
 
-      {/* Type filter chips */}
-      <div class="flex gap-1.5 px-4 py-2 overflow-x-auto border-b border-border shrink-0">
-        {TYPE_FILTERS.map(({ value, label }) => {
-          const active = filters.item_type === value
-          return (
-            <button
-              key={label}
-              onClick={() => onFiltersChange({ ...filters, item_type: value })}
-              class={[
-                'shrink-0 rounded-full px-3 py-1 text-xs font-medium border transition-colors duration-fast ease-smooth',
-                active
-                  ? 'bg-accent-subtle text-accent border-accent'
-                  : 'border-border text-text-secondary hover:border-border-strong',
-              ].join(' ')}
-            >
+      {/* Filters — type + date as compact selects */}
+      <div class="flex items-center gap-2 px-3 py-1.5 border-b border-border shrink-0">
+        <select
+          value={filters.item_type ?? ''}
+          onChange={(e) =>
+            onFiltersChange({
+              ...filters,
+              item_type: ((e.target as HTMLSelectElement).value || null) as ItemType | null,
+            })
+          }
+          class="flex-1 text-xs border border-border rounded px-2 py-1 bg-surface text-text-secondary
+                 focus:border-accent focus:outline-none transition-colors duration-fast ease-smooth"
+        >
+          {TYPE_FILTERS.map(({ value, label }) => (
+            <option key={label} value={value ?? ''}>
               {label}
-            </button>
-          )
-        })}
-      </div>
-
-      {/* Date preset */}
-      <div class="flex items-center gap-2 px-4 py-1.5 border-b border-border shrink-0">
-        <span class="text-xs text-text-tertiary shrink-0">Date:</span>
+            </option>
+          ))}
+        </select>
         <select
           value={filters.datePreset}
           onChange={(e) =>
@@ -242,7 +237,7 @@ export function GridView({
               datePreset: (e.target as HTMLSelectElement).value as DatePreset,
             })
           }
-          class="text-xs border border-border rounded px-2 py-0.5 bg-surface text-text-secondary
+          class="flex-1 text-xs border border-border rounded px-2 py-1 bg-surface text-text-secondary
                  focus:border-accent focus:outline-none transition-colors duration-fast ease-smooth"
         >
           {DATE_PRESETS.map(({ value, label }) => (
