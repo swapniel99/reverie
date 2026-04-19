@@ -31,7 +31,13 @@ vi.mock('@huggingface/transformers', () => {
 // ── Mock chrome globals ───────────────────────────────────────────────────────
 
 vi.stubGlobal('chrome', { runtime: { getURL: () => '/' } })
-vi.stubGlobal('navigator', { gpu: undefined })
+const noopWritable = { write: () => Promise.resolve(), close: () => Promise.resolve() }
+const noopFileHandle = { createWritable: () => Promise.resolve(noopWritable) }
+const noopRoot = { getFileHandle: () => Promise.resolve(noopFileHandle) }
+vi.stubGlobal('navigator', {
+  gpu: undefined,
+  storage: { getDirectory: () => Promise.resolve(noopRoot) },
+})
 
 import {
   bootstrapVectorIndex,
