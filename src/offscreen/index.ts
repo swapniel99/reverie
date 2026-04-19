@@ -10,7 +10,8 @@ import { DatabaseClient, Repository } from './db'
 import type { InsertItem, ListItemOptions } from './db'
 import { loadClip, encodeText, encodeImage, getBackend, isLoaded } from './clip'
 import { executeJob, type JobRow } from './job-executor'
-import { bootstrapVectorIndex } from './vector-index'
+import { bootstrapVectorIndex, removeVector } from './vector-index'
+import { removeDocument } from './text-index'
 import { hybridSearch, type SearchFilters } from './search'
 
 // ─── Item update helper ───────────────────────────────────────────────────────
@@ -207,6 +208,8 @@ async function handleMessage(message: Envelope): Promise<Envelope> {
       await dbReady
       const { id: itemId } = message.payload as { id: number }
       await repo.deleteItem(itemId)
+      removeVector(itemId)
+      removeDocument(itemId)
       return { id: message.id, kind: 'db.items.delete.response', payload: null }
     }
 
