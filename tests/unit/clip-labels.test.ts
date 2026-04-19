@@ -22,12 +22,12 @@ describe('computeClipLabels', () => {
     })
 
     // Indices:
-    // 40: screenshot (Format)
+    // 38: screenshot (Format)
     // 1: home and interior (Topic)
     // 4: space and astronomy (Topic)
     // 6: gardening and plants (Topic)
     const embedding = new Float32Array(labelCount)
-    embedding[40] = 0.99 // Format
+    embedding[38] = 0.99 // Format
     embedding[1] = 0.95 // Topic
     embedding[4] = 0.85 // Topic
     embedding[6] = 0.75 // Topic
@@ -36,7 +36,7 @@ describe('computeClipLabels', () => {
 
     // Expected: 1 format + 2 topics = 3 total
     expect(results).toHaveLength(3)
-    expect(results[0]).toBe(CLIP_LABELS[40]) // Best format
+    expect(results[0]).toBe(CLIP_LABELS[38]) // Best format
     expect(results[1]).toBe(CLIP_LABELS[1]) // Best topic 1
     expect(results[2]).toBe(CLIP_LABELS[4]) // Best topic 2
   })

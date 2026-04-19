@@ -22,16 +22,17 @@ export const TOPIC_LABELS = [
   'travel and landmarks',
 
   // ── Objects & Technology ──────────────────────────────────────────────────
-  'technology and gadgets',
+  'technology and innovative gadgets',
+  'computing and hardware',
   'consumer products and gear',
   'transportation and vehicles',
-  'code and software',
+  'software development and source code',
   'gaming and esports',
   'cars and automotive',
 
   // ── People & Culture ──────────────────────────────────────────────────────
   'people and portraits',
-  'fashion and clothing',
+  'fashion, apparel and clothing',
   'art and design',
   'music and performance',
   'movies and television',
@@ -54,16 +55,18 @@ export const TOPIC_LABELS = [
   'science and discovery',
   'data and analytics',
   'legal and official',
+  'user interface and web design',
   'internet culture and social media',
   'literature and storytelling',
 ] as const
 
 export const MEDIA_FORMAT_LABELS = [
   'screenshot',
+  'website or web page',
   'meme or internet culture',
   'illustration and drawing',
   'diagram and chart',
-  'portrait or photograph',
+  'photograph',
   'poster or flyer',
   'book cover',
   'textures and abstract art',
