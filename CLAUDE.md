@@ -30,7 +30,7 @@ pnpm test tests/unit/port.test.ts
 pnpm test:e2e --grep "test name"
 ```
 
-> M0–M4 are complete. All commands above are available.
+> M0–M6 are complete. All commands above are available.
 
 **E2E prerequisite:** `pnpm test:e2e` runs against `dist/` — always run `pnpm build` first. Playwright uses `headless: false`; on Linux CI wrap with `xvfb-run`.
 
@@ -308,8 +308,8 @@ See `docs/PLAN.md` for the full milestone breakdown. Milestones are ordered by d
 | M4 | Side panel shell UI | ✅ Done |
 | M5 | ML runtime + CLIP | ✅ Done |
 | M6 | Phase 2 indexing + job queue | ✅ Done |
-| M7 | Hybrid search | 🔲 Next |
-| M8 | Portability + backup | 🔲 |
+| M7 | Hybrid search | ✅ Done |
+| M8 | Portability + backup | 🔲 Next |
 | M9 | Performance gates + RC | 🔲 |
 
 Each milestone has **Exit criteria** — if they can't be checked off, the milestone isn't done.

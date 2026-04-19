@@ -23,6 +23,10 @@ vi.mock('../../src/offscreen/text-index', () => ({
   updateDocument: vi.fn(),
 }))
 
+vi.mock('../../src/offscreen/clip-labels', () => ({
+  computeClipLabels: vi.fn().mockResolvedValue(['dummy-label']),
+}))
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function makeItem(overrides: Partial<Item> = {}): Item {
@@ -54,31 +58,40 @@ describe('prepareEmbeddingText — article', () => {
   it('uses title + og_description when available', () => {
     const item = makeItem({
       item_type: 'article',
+      source_url: 'https://www.nytimes.com/article.html',
       metadata_json: JSON.stringify({ og_description: 'OG desc' }),
     })
-    expect(prepareEmbeddingText(item)).toBe('Test Title\n\nOG desc')
+    expect(prepareEmbeddingText(item)).toBe(
+      'An article about: Test Title (on nytimes.com)\n\nOG desc'
+    )
   })
 
   it('falls back to title + first 2000 chars of plain_text', () => {
-    const item = makeItem({ item_type: 'article', plain_text: 'body text' })
-    expect(prepareEmbeddingText(item)).toBe('Test Title\n\nbody text')
+    const item = makeItem({
+      item_type: 'article',
+      source_url: 'https://wired.com/tech.html',
+      plain_text: 'body text',
+    })
+    expect(prepareEmbeddingText(item)).toBe(
+      'An article about: Test Title (on wired.com)\n\nbody text'
+    )
   })
 
   it('falls back to title only when no text available', () => {
-    const item = makeItem({ item_type: 'article' })
-    expect(prepareEmbeddingText(item)).toBe('Test Title')
+    const item = makeItem({ item_type: 'article', source_url: 'https://wikipedia.org/wiki/Clip' })
+    expect(prepareEmbeddingText(item)).toBe('An article about: Test Title (on wikipedia.org)')
   })
 })
 
 describe('prepareEmbeddingText — highlight', () => {
   it('returns the highlighted plain_text', () => {
     const item = makeItem({ item_type: 'highlight', plain_text: 'selected text' })
-    expect(prepareEmbeddingText(item)).toBe('selected text')
+    expect(prepareEmbeddingText(item)).toBe('A text highlight about: selected text')
   })
 
   it('falls back to title when no plain_text', () => {
     const item = makeItem({ item_type: 'highlight' })
-    expect(prepareEmbeddingText(item)).toBe('Test Title')
+    expect(prepareEmbeddingText(item)).toBe('A text highlight about: Test Title')
   })
 })
 
@@ -88,12 +101,12 @@ describe('prepareEmbeddingText — video', () => {
       item_type: 'video',
       metadata_json: JSON.stringify({ description: 'Video desc' }),
     })
-    expect(prepareEmbeddingText(item)).toBe('Test Title\n\nVideo desc')
+    expect(prepareEmbeddingText(item)).toBe('A video about: Test Title\n\nVideo desc')
   })
 
   it('falls back to title only', () => {
     const item = makeItem({ item_type: 'video' })
-    expect(prepareEmbeddingText(item)).toBe('Test Title')
+    expect(prepareEmbeddingText(item)).toBe('A video about: Test Title')
   })
 })
 
@@ -103,7 +116,9 @@ describe('prepareEmbeddingText — recipe', () => {
       item_type: 'recipe',
       metadata_json: JSON.stringify({ ingredients: ['flour', 'eggs', 'sugar'] }),
     })
-    expect(prepareEmbeddingText(item)).toBe('Test Title\n\nflour, eggs, sugar')
+    expect(prepareEmbeddingText(item)).toBe(
+      'A cooking recipe for Test Title. Ingredients include: flour, eggs, sugar'
+    )
   })
 
   it('falls back to title + description when no ingredients', () => {
@@ -111,7 +126,7 @@ describe('prepareEmbeddingText — recipe', () => {
       item_type: 'recipe',
       metadata_json: JSON.stringify({ description: 'A recipe desc' }),
     })
-    expect(prepareEmbeddingText(item)).toBe('Test Title\n\nA recipe desc')
+    expect(prepareEmbeddingText(item)).toBe('A cooking recipe for Test Title. A recipe desc')
   })
 })
 
@@ -121,7 +136,7 @@ describe('prepareEmbeddingText — image', () => {
       item_type: 'image',
       metadata_json: JSON.stringify({ alt: 'Alt text' }),
     })
-    expect(prepareEmbeddingText(item)).toBe('Alt text')
+    expect(prepareEmbeddingText(item)).toBe('A photo of: Alt text')
   })
 
   it('falls back to source_page_title', () => {
@@ -129,12 +144,12 @@ describe('prepareEmbeddingText — image', () => {
       item_type: 'image',
       metadata_json: JSON.stringify({ source_page_title: 'Page Title' }),
     })
-    expect(prepareEmbeddingText(item)).toBe('Page Title')
+    expect(prepareEmbeddingText(item)).toBe('A photo of: Page Title')
   })
 
   it('falls back to item title', () => {
     const item = makeItem({ item_type: 'image' })
-    expect(prepareEmbeddingText(item)).toBe('Test Title')
+    expect(prepareEmbeddingText(item)).toBe('A photo of: Test Title')
   })
 })
 
@@ -160,6 +175,7 @@ describe('executeJob', () => {
       updateItem: vi.fn().mockResolvedValue(undefined),
       completeJob: vi.fn().mockResolvedValue(undefined),
       enqueueJob: vi.fn().mockResolvedValue(1),
+      addItemTag: vi.fn().mockResolvedValue(undefined),
     }
   }
 
@@ -241,5 +257,50 @@ describe('executeJob', () => {
 
     expect(updateVector).toHaveBeenCalledWith(3, expect.any(Float32Array))
     expect(addVector).not.toHaveBeenCalled()
+  })
+
+  it('elevates labels to tags on embed job', async () => {
+    const item = makeItem({ id: 10, item_type: 'article' })
+    mockRepo.getItem.mockResolvedValue(item)
+
+    await executeJob(
+      { id: 1, item_id: 10, kind: 'embed', attempts: 0 },
+      mockRepo as never,
+      mockClient as never
+    )
+
+    // From mock clip-labels.ts: returns ['dummy-label']
+    expect(mockRepo.addItemTag).toHaveBeenCalledWith(10, 'dummy-label')
+  })
+
+  it('elevates labels to tags on embed job for images', async () => {
+    const item = makeItem({
+      id: 12,
+      item_type: 'image',
+      metadata_json: JSON.stringify({ dominant_color: 'blue' }),
+    })
+    mockRepo.getItem.mockResolvedValue(item)
+
+    await executeJob(
+      { id: 1, item_id: 12, kind: 'embed', attempts: 0 },
+      mockRepo as never,
+      mockClient as never
+    )
+
+    expect(mockRepo.addItemTag).toHaveBeenCalledWith(12, 'dummy-label')
+    // Color tag 'blue' is no longer expected as dominant_color tagging is disabled
+  })
+
+  it('does NOT elevate labels to tags on reindex job', async () => {
+    const item = makeItem({ id: 11, item_type: 'article', status: 'indexed' })
+    mockRepo.getItem.mockResolvedValue(item)
+
+    await executeJob(
+      { id: 2, item_id: 11, kind: 'reindex', attempts: 0 },
+      mockRepo as never,
+      mockClient as never
+    )
+
+    expect(mockRepo.addItemTag).not.toHaveBeenCalled()
   })
 })

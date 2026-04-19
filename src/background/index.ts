@@ -486,6 +486,7 @@ const OFFSCREEN_KINDS = new Set([
   'db.jobs.complete',
   'db.jobs.fail',
   'db.items.clear',
+  'db.items.delete',
   // M4 — grid, pin, tags, focus
   'db.items.list',
   'db.items.listPinned',
@@ -501,6 +502,8 @@ const OFFSCREEN_KINDS = new Set([
   'clip.encodeImage',
   // M6 — Phase 2 job retry (panel-initiated)
   'db.jobs.retry',
+  // M7 — Hybrid search
+  'search.query',
 ])
 
 chrome.runtime.onMessage.addListener((message: Envelope, sender, sendResponse) => {

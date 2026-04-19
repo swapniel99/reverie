@@ -15,6 +15,7 @@ vi.mock('../../src/offscreen/db', () => ({
   Repository: vi.fn().mockImplementation(() => ({
     updateItem: vi.fn().mockResolvedValue(undefined),
     enqueueJob: vi.fn().mockResolvedValue(1),
+    loadIndexedEmbeddings: vi.fn().mockResolvedValue([]),
   })),
 }))
 

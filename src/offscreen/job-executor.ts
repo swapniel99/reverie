@@ -7,6 +7,8 @@ import type { Item, Repository, DatabaseClient, JobKind } from './db'
 import { encodeText, encodeImage, loadClip, getLoadedModelVersion } from './clip'
 import { addVector, updateVector, initVectorIndex } from './vector-index'
 import { addDocument, updateDocument, loadTextIndex } from './text-index'
+import { extractImageVisualMetadata } from './image-metadata'
+import { computeClipLabels } from './clip-labels'
 import { DEFAULT_MODEL_VERSION } from '../shared/constants'
 
 export type JobRow = { id: number; item_id: number; kind: JobKind; attempts: number }
@@ -35,30 +37,41 @@ export function prepareEmbeddingText(item: Item): string {
   switch (item.item_type) {
     case 'article': {
       const desc = str(meta.description) ?? str(meta.og_description)
-      if (desc) return `${item.title}\n\n${desc}`
-      if (item.plain_text) return `${item.title}\n\n${item.plain_text.slice(0, 2000)}`
-      return item.title
+      const domain = item.source_url
+        ? new URL(item.source_url).hostname.replace(/^www\./, '')
+        : undefined
+      const preamble = domain
+        ? `An article about: ${item.title} (on ${domain})`
+        : `An article about: ${item.title}`
+      if (desc) return `${preamble}\n\n${desc}`
+      if (item.plain_text) return `${preamble}\n\n${item.plain_text.slice(0, 2000)}`
+      return preamble
     }
     case 'highlight':
-      return item.plain_text ?? item.title
+      return `A text highlight about: ${item.plain_text ?? item.title}`
     case 'video': {
       const desc = str(meta.description) ?? str(meta.og_description)
-      return desc ? `${item.title}\n\n${desc}` : item.title
+      const preamble = 'A video about: '
+      return desc ? `${preamble}${item.title}\n\n${desc}` : `${preamble}${item.title}`
     }
     case 'product': {
+      const brand = str(meta.brand)
       const desc = str(meta.description)
-      return desc ? `${item.title}\n\n${desc}` : item.title
+      const productTitle = brand ? `${brand} ${item.title}` : item.title
+      return desc ? `Product: ${productTitle}\n\n${desc}` : `Product: ${productTitle}`
     }
     case 'recipe': {
       const ingredients = meta.ingredients
+      const preamble = `A cooking recipe for ${item.title}.`
       if (Array.isArray(ingredients))
-        return `${item.title}\n\n${(ingredients as string[]).join(', ')}`
+        return `${preamble} Ingredients include: ${(ingredients as string[]).join(', ')}`
       const desc = str(meta.description)
-      return desc ? `${item.title}\n\n${desc}` : item.title
+      return desc ? `${preamble} ${desc}` : preamble
     }
     case 'image': {
       const altText = str(meta.alt) ?? str(meta.filename)
-      return altText ?? str(meta.source_page_title) ?? item.title
+      const subject = altText ?? str(meta.source_page_title) ?? item.title
+      return `A photo of: ${subject}`
     }
     default:
       return item.title
@@ -81,6 +94,7 @@ export async function executeJob(
   await ensureTextIndex()
 
   let embedding: Float32Array
+  let updatedMetadataJson: string | null = item.metadata_json ?? null
 
   if (item.item_type === 'image') {
     const meta = item.metadata_json
@@ -92,12 +106,37 @@ export async function executeJob(
       embedding = imageUrl
         ? await encodeImage(imageUrl)
         : await encodeText(prepareEmbeddingText(item))
+
+      if (imageUrl) {
+        try {
+          const visualMeta = await extractImageVisualMetadata(imageUrl, embedding)
+          updatedMetadataJson = JSON.stringify({ ...meta, ...visualMeta })
+        } catch {
+          // Visual metadata is best-effort — don't fail the embed job.
+        }
+      }
     } catch {
       // Image fetch failed — fall back to text embedding
       embedding = await encodeText(prepareEmbeddingText(item))
     }
   } else {
     embedding = await encodeText(prepareEmbeddingText(item))
+  }
+
+  // Ensure all item types have clip_labels.
+  // Images with a resolvable URL already have them (set by extractImageVisualMetadata above).
+  // Text items (articles, videos, highlights, etc.) and image fallbacks get them here
+  // via text-to-text semantic matching in CLIP's shared embedding space.
+  const metaForLabelCheck: Record<string, unknown> = updatedMetadataJson
+    ? (JSON.parse(updatedMetadataJson) as Record<string, unknown>)
+    : {}
+  if (!metaForLabelCheck.clip_labels) {
+    try {
+      const clipLabels = await computeClipLabels(embedding)
+      updatedMetadataJson = JSON.stringify({ ...metaForLabelCheck, clip_labels: clipLabels })
+    } catch {
+      // Best-effort — don't fail the job.
+    }
   }
 
   const embeddingBlob = new Uint8Array(embedding.buffer)
@@ -109,21 +148,49 @@ export async function executeJob(
       embedding: embeddingBlob,
       embedding_model_version: modelVersion,
       status: 'indexed',
+      ...(updatedMetadataJson !== item.metadata_json ? { metadata_json: updatedMetadataJson } : {}),
     })
     await repo.completeJob(job.id)
   })
 
-  // In-memory index mutations after the durable SQLite commit
-  const tags: string[] = item.tags_json ? (JSON.parse(item.tags_json) as string[]) : []
-  const body = item.plain_text ?? ''
+  // 3. Elevate CLIP labels and Colors to real tags (Initial Save only)
+  // This allows the user to see, edit, and remove them like any other tag.
+  if (job.kind === 'embed') {
+    const finalMeta = updatedMetadataJson ? JSON.parse(updatedMetadataJson) : {}
+    const clipLabels: string[] = finalMeta.clip_labels ?? []
 
-  if (job.kind === 'reindex') {
-    updateVector(job.item_id, embedding)
-    updateDocument(job.item_id, item.title, body, tags)
-  } else {
-    addVector(job.item_id, embedding)
-    addDocument(job.item_id, item.title, body, tags)
+    // TODO: Restore dominant_color tag once sampling logic is fixed (currently disabled)
+    const tagsToAdd = [...clipLabels]
+
+    for (const label of tagsToAdd) {
+      try {
+        await repo.addItemTag(job.item_id, label)
+      } catch (err) {
+        console.error(`[JobExecutor] Failed to add auto-tag "${label}":`, err)
+      }
+    }
   }
 
-  return { itemId: job.item_id, item_type: item.item_type, title: item.title, status: 'indexed' }
+  // In-memory index mutations after the durable SQLite commit.
+  // We re-fetch the item to get the final tags_json (in case labels were added above).
+  const freshItem = await repo.getItem(job.item_id)
+  if (!freshItem) throw new Error(`[JobExecutor] Item ${job.item_id} lost during processing`)
+
+  const tags: string[] = freshItem.tags_json ? (JSON.parse(freshItem.tags_json) as string[]) : []
+  const body = freshItem.plain_text ?? ''
+
+  if (job.kind === 'embed') {
+    await addVector(freshItem.id, embedding)
+    addDocument(freshItem.id, freshItem.title, body, tags)
+  } else {
+    await updateVector(freshItem.id, embedding)
+    updateDocument(freshItem.id, freshItem.title, body, tags)
+  }
+
+  return {
+    itemId: freshItem.id,
+    item_type: freshItem.item_type,
+    title: freshItem.title,
+    status: 'indexed',
+  }
 }

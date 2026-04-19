@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { sendMessage } from '../shared/messaging'
 import { StreamPort } from '../shared/port'
 import type { GridItem, ItemType } from '../offscreen/db'
+import type { SearchResultItem } from '../offscreen/search'
+import type { SearchFilters } from '../offscreen/search'
 import { GridView } from './components/GridView'
 import { DetailView } from './components/DetailView'
 import { FocusMode } from './components/FocusMode'
@@ -32,8 +34,20 @@ export function App() {
   const [view, setView] = useState<View>({ kind: 'grid' })
   const [items, setItems] = useState<GridItem[]>([])
   const [pinnedItems, setPinnedItems] = useState<GridItem[]>([])
-  const [filters, setFilters] = useState<Filters>({ item_type: null, datePreset: 'all' })
+  const [filters, setFilters] = useState<Filters>({
+    item_type: null,
+    datePreset: 'all',
+    dominantColor: null,
+    clipLabel: null,
+  })
   const [loading, setLoading] = useState(true)
+
+  // ── Search state ───────────────────────────────────────────────────────────
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState<SearchResultItem[] | null>(null)
+  const [searching, setSearching] = useState(false)
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const requestIdRef = useRef(0)
 
   // ── Data loading ───────────────────────────────────────────────────────────
 
@@ -155,6 +169,16 @@ export function App() {
     setItems((prev) => prev.map((i) => (i.id === itemId ? { ...i, title: newTitle } : i)))
   }
 
+  async function handleDelete(itemId: number) {
+    try {
+      await sendMessage('db.items.delete', { id: itemId })
+      setItems((prev) => prev.filter((i) => i.id !== itemId))
+      setPinnedItems((prev) => prev.filter((i) => i.id !== itemId))
+    } catch (err) {
+      console.error('[Panel] Delete failed:', err)
+    }
+  }
+
   // Called by ItemCard retry button on failed items
   async function handleRetry(itemId: number) {
     try {
@@ -168,10 +192,62 @@ export function App() {
   }
 
   // Called by FocusMode when plain_text is saved
-  function handleFocusSaved(itemId: number, newText: string) {
-    // The grid card doesn't display plain_text so no grid update needed,
-    // but keep for future use (e.g. search results showing excerpts in M7)
-    console.log('[Panel] Focus Mode saved item', itemId, 'text length:', newText.length)
+  function handleFocusSaved(_itemId: number, _newText: string) {}
+
+  // ── Search ─────────────────────────────────────────────────────────────────
+
+  function handleSearchChange(query: string) {
+    setSearchQuery(query)
+
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
+
+    if (!query.trim()) {
+      setSearchResults(null)
+      setSearching(false)
+      return
+    }
+
+    setSearching(true)
+    searchDebounceRef.current = setTimeout(() => {
+      void runSearch(query)
+    }, 120)
+  }
+
+  async function runSearch(query: string) {
+    const myId = ++requestIdRef.current
+    const requestId = String(myId)
+
+    const searchFilters: SearchFilters = {}
+    if (filters.item_type) searchFilters.item_type = filters.item_type as ItemType
+    if (filters.datePreset !== 'all') {
+      searchFilters.since = getDateCutoffMs(filters.datePreset)
+    }
+
+    try {
+      const res = await sendMessage<{ results: SearchResultItem[]; requestId: string }, unknown>(
+        'search.query',
+        { query, filters: searchFilters, requestId }
+      )
+      // Discard stale responses from superseded requests.
+      if (String(requestIdRef.current) !== res.payload.requestId) return
+      setSearchResults(res.payload.results)
+    } catch (err) {
+      console.error('[Panel] Search failed:', err)
+      setSearchResults([])
+    } finally {
+      if (String(requestIdRef.current) === requestId) setSearching(false)
+    }
+  }
+
+  function getDateCutoffMs(preset: string): number {
+    if (preset === 'today') {
+      const d = new Date()
+      d.setHours(0, 0, 0, 0)
+      return d.getTime()
+    }
+    if (preset === 'week') return Date.now() - 7 * 86_400_000
+    if (preset === 'month') return Date.now() - 30 * 86_400_000
+    return 0
   }
 
   // ── Navigation ─────────────────────────────────────────────────────────────
@@ -214,10 +290,22 @@ export function App() {
             pinnedItems={pinnedItems}
             filters={filters}
             loading={loading}
-            onFiltersChange={setFilters}
+            searchQuery={searchQuery}
+            searchResults={searchResults}
+            searching={searching}
+            onFiltersChange={(f) => {
+              setFilters(f)
+              // Re-run search with new filters if query active
+              if (searchQuery.trim()) {
+                if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
+                searchDebounceRef.current = setTimeout(() => void runSearch(searchQuery), 120)
+              }
+            }}
+            onSearchChange={handleSearchChange}
             onOpenDetail={goToDetail}
             onPin={handlePin}
             onRetry={handleRetry}
+            onDelete={handleDelete}
           />
         )}
         {view.kind === 'detail' && (
